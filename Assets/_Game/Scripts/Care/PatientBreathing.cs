@@ -20,6 +20,12 @@ namespace Mowtow.Care
         public float RateMultiplier { get; set; } = 1f;
         /// <summary>1 = parfaitement immobile (plus inquiétant que n'importe quel cri).</summary>
         public float Stillness { get; set; }
+        /// <summary>Ce que la tête fixe quand <see cref="LookWeight"/> &gt; 0 (le joueur, en général).</summary>
+        public Transform LookTarget { get; set; }
+        /// <summary>0 = tête au repos, 1 = tournée vers <see cref="LookTarget"/>.</summary>
+        public float LookWeight { get; set; }
+
+        private const float MaxHeadTurn = 75f;
 
         private Vector3 chestScale;
         private Quaternion headRot, handRot;
@@ -49,7 +55,17 @@ namespace Mowtow.Care
 
             float t = Time.time + seed;
             if (head != null)
+            {
                 head.localRotation = headRot * Quaternion.Euler(b * 2f * live, (Mathf.PerlinNoise(t * 0.15f, 0f) - 0.5f) * headSway * 2f * live, 0f);
+                if (LookTarget != null && LookWeight > 0f && head.parent != null)
+                {
+                    // La tête roule sur l'oreiller (autour de l'axe du lit) pour faire face à la cible
+                    Vector3 to = head.parent.InverseTransformPoint(LookTarget.position) - head.localPosition;
+                    to.x = 0f;
+                    Quaternion turn = Quaternion.RotateTowards(Quaternion.identity, Quaternion.FromToRotation(Vector3.up, to), MaxHeadTurn);
+                    head.localRotation = Quaternion.Slerp(head.localRotation, turn * headRot, Mathf.Clamp01(LookWeight));
+                }
+            }
             if (hand != null)
             {
                 // Rare petite crispation des doigts

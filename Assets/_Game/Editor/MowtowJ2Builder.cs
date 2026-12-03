@@ -30,8 +30,14 @@ namespace Mowtow.EditorTools
 
         private static readonly Vector3 BedView = new Vector3(-0.2f, 1.28f, -0.42f);
         private static readonly Vector3 BedLook = new Vector3(-0.2f, 0.7f, 0.12f);
-        private const float ArmY = 0.665f, ArmZ = 0.17f, ArmR = 0.0425f;
-        private const float ArmTop = ArmY + ArmR;
+        // Bras de soin de la patiente : mesuré sur le corps posé (MowtowPatientBuilder) au début du build
+        private const string PatientName = "Claudia";
+        private static GameObject patientBody;
+        private static MowtowPatientBuilder.ArmProbe arm;
+        private static float ArmZ = 0.17f;
+        private static float ArmTopAt(float x) => arm.Slice(x).top;
+        /// <summary>Point sur l'axe du bras de soin (centre de la coupe) à l'abscisse x.</summary>
+        private static Vector3 ArmPoint(float x) => new Vector3(x, arm.Slice(x).center, arm.ZAt(x));
 
         [MenuItem("Mowtow/Builders/J2 - Construire soins + CareTest")]
         public static void BuildFromMenu()
@@ -47,6 +53,10 @@ namespace Mowtow.EditorTools
             Directory.CreateDirectory(PrefabDir);
             Directory.CreateDirectory(Root + "/Prefabs/UI");
             AssetDatabase.Refresh();
+
+            patientBody = MowtowPatientBuilder.Load(PatientName);
+            arm = new MowtowPatientBuilder.ArmProbe(patientBody);
+            ArmZ = arm.Z;
 
             var a = BuildAudio();
             var m = BuildMaterials();
@@ -315,10 +325,11 @@ namespace Mowtow.EditorTools
         private class Bed
         {
             public Collider Arm;
+            public Transform Body;
             public Renderer Sheet, Head;
         }
 
-        private static Bed BuildBed(Transform root, Mt m)
+        private static Bed BuildBed(Transform root, Mt m, GameObject bodyPrefab = null)
         {
             var bed = B.Child(root, "Bed", Vector3.zero);
             P(bed, "Frame", PrimitiveType.Cube, new Vector3(0, 0.42f, 0.55f), new Vector3(2f, 0.08f, 0.95f), Vector3.zero, m.BedFrame, true);
@@ -333,22 +344,26 @@ namespace Mowtow.EditorTools
             P(bed, "Rail", PrimitiveType.Cylinder, new Vector3(0.25f, 0.5f, 0.06f), new Vector3(0.025f, 0.45f, 0.025f), new Vector3(0, 0, 90), m.Chrome);
 
             var patient = B.Child(bed, "Patient", Vector3.zero);
-            P(patient, "Pillow", PrimitiveType.Cube, new Vector3(0.8f, 0.65f, 0.58f), new Vector3(0.3f, 0.09f, 0.55f), new Vector3(0, 0, -8), m.Sheet);
-            var sheet = P(patient, "Sheet", PrimitiveType.Cube, new Vector3(-0.12f, 0.625f, 0.6f), new Vector3(1.5f, 0.05f, 0.64f), Vector3.zero, m.Sheet, true);
+            // Drap posé sur le corps : il s'arrête sous les bras, le bras de soin reste dehors
+            P(patient, "Pillow", PrimitiveType.Cube, new Vector3(0.66f, 0.635f, 0.42f), new Vector3(0.36f, 0.07f, 0.55f), new Vector3(0, 0, 10), m.Sheet);
+            var sheet = P(patient, "Sheet", PrimitiveType.Cube, new Vector3(-0.37f, 0.625f, 0.53f), new Vector3(1.2f, 0.05f, 0.6f), Vector3.zero, m.Sheet, true);
             // Poitrine sous le drap : c'est elle qui respire
-            var chest = B.Child(patient, "Chest", new Vector3(0.18f, 0.6f, 0.6f));
-            P(chest, "Torso", PrimitiveType.Capsule, new Vector3(0, 0.05f, 0), new Vector3(0.2f, 0.36f, 0.42f), new Vector3(0, 0, 90), m.Sheet);
-            P(patient, "Legs", PrimitiveType.Capsule, new Vector3(-0.48f, 0.635f, 0.6f), new Vector3(0.13f, 0.4f, 0.34f), new Vector3(0, 0, 90), m.Sheet);
-            P(patient, "SheetFold", PrimitiveType.Cube, new Vector3(0.5f, 0.7f, 0.6f), new Vector3(0.08f, 0.035f, 0.6f), new Vector3(0, 0, -20), m.PlasticWhite);
-            P(patient, "Feet", PrimitiveType.Capsule, new Vector3(-0.86f, 0.68f, 0.6f), new Vector3(0.08f, 0.16f, 0.1f), new Vector3(90, 0, 0), m.Sheet);
-            // Pas de visage. Juste la forme d'une tête, qui bouge à peine.
-            var headPivot = B.Child(patient, "HeadPivot", new Vector3(0.68f, 0.72f, 0.6f));
-            var head = P(headPivot, "Head", PrimitiveType.Sphere, new Vector3(0.1f, 0.06f, 0f), new Vector3(0.19f, 0.22f, 0.21f), Vector3.zero, m.Skin);
-            P(headPivot, "Hair", PrimitiveType.Sphere, new Vector3(0.14f, 0.08f, 0f), new Vector3(0.2f, 0.21f, 0.225f), Vector3.zero, m.Hair);
-            P(patient, "Shoulder", PrimitiveType.Sphere, new Vector3(0.52f, 0.69f, ArmZ + 0.02f), new Vector3(0.12f, 0.1f, 0.11f), Vector3.zero, m.Skin);
-            var arm = P(patient, "Arm", PrimitiveType.Capsule, new Vector3(0.115f, ArmY, ArmZ), new Vector3(ArmR * 2f, 0.385f, ArmR * 2f), new Vector3(0, 0, 90), m.Skin, true);
-            var handPivot = B.Child(patient, "HandPivot", new Vector3(-0.27f, 0.655f, ArmZ - 0.005f));
-            P(handPivot, "Hand", PrimitiveType.Cube, new Vector3(-0.04f, -0.003f, 0f), new Vector3(0.09f, 0.028f, 0.07f), new Vector3(0, 8, 0), m.Skin);
+            var chest = B.Child(patient, "Chest", new Vector3(-0.08f, 0.7f, 0.425f));
+            P(chest, "Torso", PrimitiveType.Capsule, Vector3.zero, new Vector3(0.25f, 0.34f, 0.42f), new Vector3(0, 0, 90), m.Sheet);
+            P(patient, "Legs", PrimitiveType.Capsule, new Vector3(-0.6f, 0.7f, 0.41f), new Vector3(0.22f, 0.38f, 0.36f), new Vector3(0, 0, 90), m.Sheet);
+            P(patient, "Feet", PrimitiveType.Capsule, new Vector3(-0.88f, 0.72f, 0.41f), new Vector3(0.24f, 0.2f, 0.3f), new Vector3(0, 0, 90), m.Sheet);
+
+            // Corps réaliste (prefab imbriqué) : tête et main ont des pivots alignés sur le lit
+            var body = (GameObject)PrefabUtility.InstantiatePrefab(bodyPrefab != null ? bodyPrefab : patientBody, patient);
+            body.transform.localPosition = Vector3.zero;
+            body.transform.localRotation = Quaternion.identity;
+            var headPivot = body.GetComponentsInChildren<Transform>().First(t => t.name == "HeadPivot");
+            var handPivot = body.GetComponentsInChildren<Transform>().First(t => t.name == "HandPivot");
+            var head = body.GetComponentInChildren<SkinnedMeshRenderer>();
+
+            // Collider qui épouse le vrai bras (fourni par le prefab du corps)
+            var armCol = body.transform.Find("ArmCollider");
+
             var breathing = patient.gameObject.AddComponent<PatientBreathing>();
             B.Set(breathing, "chest", chest);
             B.Set(breathing, "head", headPivot);
@@ -372,13 +387,14 @@ namespace Mowtow.EditorTools
             lamp.range = 2.5f;
             lamp.shadows = LightShadows.Soft;
 
-            return new Bed { Arm = arm.GetComponent<Collider>(), Sheet = sheet.GetComponent<Renderer>(), Head = head.GetComponent<Renderer>() };
+            return new Bed { Arm = armCol.GetComponent<Collider>(), Sheet = sheet.GetComponent<Renderer>(), Head = head, Body = body.transform };
         }
 
         private static T Station<T>(GameObject root, string careName, Vector3 viewPos, Vector3 lookAt, A a, params Renderer[] highlight) where T : CareStation
         {
             var view = B.Child(root.transform, "ViewPoint", viewPos);
-            view.rotation = Quaternion.LookRotation(lookAt - viewPos);
+            // Repère local du poste : il peut être tourné dans le lit (bureau des médicaments)
+            view.localRotation = Quaternion.LookRotation(lookAt - viewPos);
             var sfx = root.AddComponent<AudioSource>();
             sfx.playOnAwake = false; sfx.spatialBlend = 0.3f;
             var st = root.AddComponent<T>();
@@ -407,12 +423,21 @@ namespace Mowtow.EditorTools
         private static GameObject BuildVitals(Mt m, A a)
         {
             var root = new GameObject("Care_Vitals");
-            var bed = BuildBed(root.transform, m);
+            VitalsOn(root, BuildBed(root.transform, m), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_Vitals.prefab");
+        }
+
+        private static VitalsStation VitalsOn(GameObject root, Bed bed, Mt m, A a)
+        {
 
             var cuff = P(root.transform, "Cuff", PrimitiveType.Cylinder, new Vector3(-0.72f, 0.8f, -0.06f), new Vector3(0.1f, 0.065f, 0.1f), new Vector3(0, 20, 90), m.Cuff, true);
             P(cuff.transform, "Velcro", PrimitiveType.Cube, new Vector3(0, 0, -0.45f), new Vector3(0.6f, 0.8f, 0.15f), Vector3.zero, m.Rubber);
-            var onArm = B.Child(root.transform, "CuffOnArm", new Vector3(0.33f, ArmY, ArmZ));
-            onArm.localRotation = Quaternion.Euler(0, 0, 90);
+            // Brassard à la taille du bras (il l'enserre sans le traverser)
+            var cuffAt = arm.Section(0.22f);
+            float cuffD = (cuffAt.radius + 0.007f) * 2f;
+            cuff.transform.localScale = new Vector3(cuffD, 0.065f, cuffD);
+            var onArm = B.Child(root.transform, "CuffOnArm", cuffAt.center);
+            onArm.localRotation = Quaternion.FromToRotation(Vector3.up, arm.DirAt(0.22f));
 
             var bulb = P(root.transform, "Bulb", PrimitiveType.Sphere, new Vector3(-0.5f, 0.805f, -0.12f), new Vector3(0.05f, 0.07f, 0.05f), Vector3.zero, m.Rubber, true);
             var valve = B.Child(root.transform, "Valve", new Vector3(-0.44f, 0.812f, -0.12f));
@@ -470,7 +495,7 @@ namespace Mowtow.EditorTools
             B.Set(st, "velcroClip", a.Velcro);
             B.Set(st, "heartClip", a.Heart);
             B.Set(st, "hissLoop", hiss);
-            return B.SavePrefab(root, PrefabDir + "/Care_Vitals.prefab");
+            return st;
         }
 
         // ------------------------------------------------------------------ 2. Injection
@@ -478,15 +503,20 @@ namespace Mowtow.EditorTools
         private static GameObject BuildInjection(Mt m, A a)
         {
             var root = new GameObject("Care_Injection");
-            var bed = BuildBed(root.transform, m);
+            InjectionOn(root, BuildBed(root.transform, m), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_Injection.prefab");
+        }
 
-            P(root.transform, "Vein", PrimitiveType.Cylinder, new Vector3(0.06f, ArmTop - 0.002f, ArmZ), new Vector3(0.0075f, 0.17f, 0.0075f), new Vector3(0, 0, 90), m.Vein);
-            P(root.transform, "VeinBranch", PrimitiveType.Cylinder, new Vector3(-0.1f, ArmTop - 0.004f, ArmZ + 0.012f), new Vector3(0.006f, 0.07f, 0.006f), new Vector3(0, 12, 90), m.Vein);
-            // Veine gonflée par le garrot au pli du coude : la cible, un peu plus visible
-            P(root.transform, "VeinBulge", PrimitiveType.Cylinder, new Vector3(0.09f, ArmTop - 0.001f, ArmZ), new Vector3(0.011f, 0.06f, 0.011f), new Vector3(0, 0, 90), B.Mat("M_VeinBulge", B.Hex("5D6E98"), 0.6f));
-            P(root.transform, "Tourniquet", PrimitiveType.Cylinder, new Vector3(0.34f, ArmY, ArmZ), new Vector3(0.096f, 0.013f, 0.096f), new Vector3(0, 0, 90), m.Tourniquet);
-            var vs = B.Child(root.transform, "VeinTargetStart", new Vector3(0.03f, ArmTop, ArmZ));
-            var ve = B.Child(root.transform, "VeinTargetEnd", new Vector3(0.15f, ArmTop, ArmZ));
+        private static InjectionStation InjectionOn(GameObject root, Bed bed, Mt m, A a)
+        {
+
+            // Veine qui suit la pente de l'avant-bras, à fleur de peau
+            // Garrot ajusté sur la coupe réelle du bras, au-dessus du coude (la veine est celle de la texture)
+            var tq = arm.Section(0.18f);
+            float tqD = (tq.radius + 0.004f) * 2f;
+            P(root.transform, "Tourniquet", PrimitiveType.Cylinder, tq.center, new Vector3(tqD, 0.013f, tqD), Quaternion.FromToRotation(Vector3.up, arm.DirAt(0.18f)).eulerAngles, m.Tourniquet);
+            var vs = B.Child(root.transform, "VeinTargetStart", new Vector3(0.03f, ArmTopAt(0.03f), ArmZ));
+            var ve = B.Child(root.transform, "VeinTargetEnd", new Vector3(0.15f, ArmTopAt(0.15f), arm.ZAt(0.15f)));
 
             // Seringue : pivot à la pointe, regarde vers +Z
             var syringe = new GameObject("Syringe").transform;
@@ -508,9 +538,11 @@ namespace Mowtow.EditorTools
             sCol.size = new Vector3(0.035f, 0.035f, 0.16f);
             syringe.SetPositionAndRotation(new Vector3(-0.64f, 0.785f, -0.06f), Quaternion.LookRotation(Vector3.right, Vector3.up));
 
-            var bruise = P(root.transform, "Bruise", PrimitiveType.Cylinder, new Vector3(0, ArmTop, ArmZ), new Vector3(0.024f, 0.0008f, 0.02f), Vector3.zero, m.Bruise);
+            // Point de ponction au pli du coude (laisse la place au pansement de l'avant-bras)
+            const float punctureX = 0.03f;
+            var bruise = P(root.transform, "Bruise", PrimitiveType.Cylinder, new Vector3(punctureX, ArmTopAt(punctureX), arm.ZAt(punctureX)), new Vector3(0.024f, 0.0008f, 0.02f), Vector3.zero, m.Bruise);
             bruise.SetActive(false);
-            var cotton = P(root.transform, "Cotton", PrimitiveType.Sphere, new Vector3(0, ArmTop + 0.01f, ArmZ), new Vector3(0.022f, 0.012f, 0.02f), Vector3.zero, m.Cotton);
+            var cotton = P(root.transform, "Cotton", PrimitiveType.Sphere, new Vector3(punctureX, ArmTopAt(punctureX) + 0.006f, arm.ZAt(punctureX)), new Vector3(0.022f, 0.012f, 0.02f), Vector3.zero, m.Cotton);
             cotton.SetActive(false);
             P(root.transform, "Ampoule", PrimitiveType.Capsule, new Vector3(-0.52f, 0.79f, 0.08f), new Vector3(0.014f, 0.02f, 0.014f), Vector3.zero, m.Glass);
             P(root.transform, "SharpsBox", PrimitiveType.Cube, new Vector3(-0.8f, 0.83f, 0.12f), new Vector3(0.1f, 0.12f, 0.08f), Vector3.zero, B.Mat("M_SharpsYellow", B.Hex("D9B021"), 0.4f));
@@ -529,7 +561,7 @@ namespace Mowtow.EditorTools
             B.Set(st, "cotton", cotton);
             B.Set(st, "insertClip", a.Needle);
             B.Set(st, "plungerClip", a.Plunger);
-            return B.SavePrefab(root, PrefabDir + "/Care_Injection.prefab");
+            return st;
         }
 
         // ------------------------------------------------------------------ 3. Perfusion
@@ -537,7 +569,12 @@ namespace Mowtow.EditorTools
         private static GameObject BuildIV(Mt m, A a)
         {
             var root = new GameObject("Care_IV");
-            var bed = BuildBed(root.transform, m);
+            IVOn(root, BuildBed(root.transform, m), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_IV.prefab");
+        }
+
+        private static IVStation IVOn(GameObject root, Bed bed, Mt m, A a)
+        {
             var view = new Vector3(-0.3f, 1.42f, -0.82f);
             var look = new Vector3(-0.3f, 1.06f, 0.14f);
 
@@ -568,7 +605,9 @@ namespace Mowtow.EditorTools
 
             // Tubulure calculée en position accrochée
             Vector3 chamberBottom = hook.position + new Vector3(0, -0.222f, 0);
-            Vector3 site = new Vector3(-0.17f, ArmTop + 0.006f, ArmZ);
+            // Cathéter près du poignet, après le pansement de l'avant-bras
+            const float siteX = -0.106f;
+            Vector3 site = new Vector3(siteX, ArmTopAt(siteX) + 0.004f, arm.ZAt(siteX));
             Vector3 dir = site - chamberBottom;
             var tubing = B.Child(bag, "Tubing", new Vector3(0, -0.222f, 0));
             tubing.localRotation = Quaternion.FromToRotation(Vector3.down, dir.normalized);
@@ -614,7 +653,7 @@ namespace Mowtow.EditorTools
             B.Set(st, "hangClip", a.Crinkle);
             B.Set(st, "dripClip", a.Drip);
             B.Set(st, "tickClip", a.Tick);
-            return B.SavePrefab(root, PrefabDir + "/Care_IV.prefab");
+            return st;
         }
 
         // ------------------------------------------------------------------ 4. Pansement
@@ -622,13 +661,20 @@ namespace Mowtow.EditorTools
         private static GameObject BuildDressing(Mt m, A a)
         {
             var root = new GameObject("Care_Dressing");
-            var bed = BuildBed(root.transform, m);
+            // Variante blessée : l'éraflure est peinte sur le bras, la saleté est une fine couche qui épouse la peau
+            DressingOn(root, BuildBed(root.transform, m, MowtowPatientBuilder.LoadWounded(PatientName)), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_Dressing.prefab");
+        }
 
-            var woundPos = new Vector3(-0.1f, ArmTop - 0.0005f, ArmZ);
-            var wound = P(root.transform, "Wound", PrimitiveType.Cylinder, woundPos, new Vector3(0.055f, 0.0015f, 0.034f), Vector3.zero, m.Wound);
-            var woundCol = wound.AddComponent<BoxCollider>();
-            woundCol.size = new Vector3(1.3f, 14f, 1.5f);
-            P(root.transform, "Graze", PrimitiveType.Cylinder, woundPos + new Vector3(0.02f, -0.0005f, 0.004f), new Vector3(0.09f, 0.0012f, 0.05f), Vector3.zero, B.Mat("M_Graze", B.Hex("9A5A4A"), 0.4f));
+        private static DressingStation DressingOn(GameObject root, Bed bed, Mt m, A a)
+        {
+            var woundCenter = bed.Body.Find("WoundCenter");
+            var woundPos = woundCenter.position;
+            var woundCol = new GameObject("WoundCollider").AddComponent<BoxCollider>();
+            woundCol.transform.SetParent(root.transform, false);
+            woundCol.transform.SetPositionAndRotation(woundPos, woundCenter.rotation);
+            woundCol.size = new Vector3(0.07f, 0.02f, 0.045f);
+            var dirt = bed.Body.Find("WoundDirt").GetComponent<Renderer>();
 
             // Compresse sur pince : pivot au contact, +Z vers la peau
             var swab = new GameObject("Swab").transform;
@@ -651,21 +697,28 @@ namespace Mowtow.EditorTools
             for (int i = 0; i < 5; i++)
             {
                 var c = B.Child(bandage, $"Crease_{i}", new Vector3(-0.04f + i * 0.02f, 0.002f, 0));
-                P(c, "Strip", PrimitiveType.Cube, Vector3.zero, new Vector3(0.0205f, 0.003f, 0.045f), Vector3.zero, m.Bandage);
-                if (i >= 1 && i <= 3) P(c, "Gauze", PrimitiveType.Cube, new Vector3(0, -0.0012f, 0), new Vector3(0.0205f, 0.002f, 0.028f), Vector3.zero, m.Cotton);
+                P(c, "Strip", PrimitiveType.Cube, Vector3.zero, new Vector3(0.0205f, 0.003f, 0.038f), Vector3.zero, m.Bandage);
+                if (i >= 1 && i <= 3) P(c, "Gauze", PrimitiveType.Cube, new Vector3(0, -0.0012f, 0), new Vector3(0.0205f, 0.002f, 0.024f), Vector3.zero, m.Cotton);
                 creases.Add(c);
             }
             var bandCol = bandage.gameObject.AddComponent<BoxCollider>();
-            bandCol.size = new Vector3(0.11f, 0.016f, 0.055f);
+            bandCol.size = new Vector3(0.11f, 0.016f, 0.048f);
             bandage.SetPositionAndRotation(new Vector3(-0.58f, 0.772f, 0.06f), Quaternion.Euler(0, -12, 0));
-            var target = B.Child(root.transform, "BandageTarget", woundPos + new Vector3(0, 0.003f, 0));
+            // Posé à plat sur la peau, aligné sur l'avant-bras (repère de la plaie : X le long du bras, Y = normale)
+            var target = B.Child(root.transform, "BandageTarget", woundPos + woundCenter.up * 0.0022f);
+            target.rotation = woundCenter.rotation;
 
             var foam = BuildFoam(root.transform);
             var rub = LoopSource(root.transform, "RubLoop", woundPos, a.Rub);
 
             var st = Station<DressingStation>(root, "Pansement", BedView, BedLook, a, bed.Sheet);
             B.Set(st, "woundCollider", woundCol);
-            B.Set(st, "woundRenderer", wound.GetComponent<Renderer>());
+            B.Set(st, "woundRenderer", dirt);
+            // Saleté brune opaque → transparente une fois la plaie nettoyée
+            var so = new SerializedObject(st);
+            so.FindProperty("dirtyColor").colorValue = new Color(0.3f, 0.16f, 0.07f, 0.95f);
+            so.FindProperty("cleanColor").colorValue = new Color(0.3f, 0.16f, 0.07f, 0f);
+            so.ApplyModifiedPropertiesWithoutUndo();
             B.Set(st, "swab", swab);
             B.Set(st, "swabCollider", swabCol);
             B.Set(st, "foam", foam);
@@ -676,7 +729,7 @@ namespace Mowtow.EditorTools
             B.SetArray(st, "creases", creases.Cast<Object>().ToArray());
             B.Set(st, "ripClip", a.Rip);
             B.Set(st, "pressClip", a.Press);
-            return B.SavePrefab(root, PrefabDir + "/Care_Dressing.prefab");
+            return st;
         }
 
         private static ParticleSystem BuildFoam(Transform parent)
@@ -712,6 +765,12 @@ namespace Mowtow.EditorTools
         private static GameObject BuildPills(Mt m, A a)
         {
             var root = new GameObject("Care_Pills");
+            PillsOn(root, m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_Pills.prefab");
+        }
+
+        private static PillStation PillsOn(GameObject root, Mt m, A a)
+        {
             var view = new Vector3(-0.04f, 1.08f, -0.24f);
             var look = new Vector3(-0.04f, 0.75f, 0.1f);
 
@@ -791,7 +850,89 @@ namespace Mowtow.EditorTools
             B.SetArray(st, "compartmentAnchors", anchors.Cast<Object>().ToArray());
             B.Set(st, "clinkClip", a.Clink);
             B.Set(st, "rattleClip", a.Rattle);
-            return B.SavePrefab(root, PrefabDir + "/Care_Pills.prefab");
+            return st;
+        }
+
+        // ------------------------------------------------------------------ Lit de patiente (nuits)
+
+        /// <summary>
+        /// Lit complet d'une patiente portant les 5 soins possibles (un enfant « Soin_… » par soin) et un
+        /// <see cref="PatientCare"/> qui tire au hasard ceux à faire. Le corps est la variante blessée :
+        /// la plaie n'apparaît que si le pansement est tiré. → Prefabs/Care/PatientBed_&lt;nom&gt;.prefab
+        /// </summary>
+        public static GameObject BuildPatientBed(string patientName)
+        {
+            Directory.CreateDirectory(PrefabDir);
+            patientBody = MowtowPatientBuilder.Load(patientName);
+            arm = new MowtowPatientBuilder.ArmProbe(patientBody);
+            ArmZ = arm.Z;
+            var a = BuildAudio();
+            var m = BuildMaterials();
+
+            var root = new GameObject("PatientBed_" + patientName);
+            var bed = BuildBed(root.transform, m, MowtowPatientBuilder.LoadWounded(patientName));
+            var care = root.AddComponent<PatientCare>();
+            B.Set(care, "patientLabel", patientName);
+            var hl = root.AddComponent<InteractableHighlight>();
+            B.SetArray(hl, "renderers", new Object[] { bed.Sheet });
+
+            GameObject Care(string name)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(root.transform, false);
+                return go;
+            }
+
+            // Ordre logique d'un passage : constantes, injection, perfusion, pansement, médicaments
+            var vitals = VitalsOn(Care("Soin_Constantes"), bed, m, a);
+            var injection = InjectionOn(Care("Soin_Injection"), bed, m, a);
+            var iv = IVOn(Care("Soin_Perfusion"), bed, m, a);
+            var dressing = DressingOn(Care("Soin_Pansement"), bed, m, a);
+            // Chariot à médicaments au pied du lit, tourné vers l'allée
+            var pillsGo = Care("Soin_Medicaments");
+            pillsGo.transform.SetLocalPositionAndRotation(new Vector3(-2.25f, 0f, -0.3f), Quaternion.Euler(0f, -90f, 0f));
+            var pills = PillsOn(pillsGo, m, a);
+            // Le pilulier se prépare au bureau : on lance ce soin en regardant le bureau, pas la patiente
+            var pso = new SerializedObject(pills);
+            pso.FindProperty("startAtStation").boolValue = true;
+            pso.ApplyModifiedPropertiesWithoutUndo();
+            B.Set(pills, "promptText", "Préparer le pilulier");
+
+            // Ce qui reste sur la patiente une fois le soin fait ; le reste (outils de la desserte) est rangé
+            var entries = new (CareStation st, string[] keep)[]
+            {
+                (vitals, new string[0]),
+                (injection, new[] { "Cotton", "Bruise" }),
+                (iv, new[] { "IVPole", "BagHook", "IVBag", "Drop", "FlowDisplay", "IVSiteTape" }),
+                (dressing, new[] { "Bandage", "BandageTarget", "WoundCollider" }),
+                (pills, null),
+            };
+            var so = new SerializedObject(care);
+            var list = so.FindProperty("cares");
+            list.arraySize = entries.Length;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var (st, keep) = entries[i];
+                B.Set(st, "patient", care);
+                var tidy = keep == null ? new GameObject[0] : st.transform.Cast<Transform>()
+                    .Where(t => !keep.Contains(t.name) && t.GetComponentInChildren<Renderer>(true) != null).Select(t => t.gameObject).ToArray();
+                var el = list.GetArrayElementAtIndex(i);
+                el.FindPropertyRelative("station").objectReferenceValue = st;
+                var tp = el.FindPropertyRelative("tidy");
+                tp.arraySize = tidy.Length;
+                for (int k = 0; k < tidy.Length; k++) tp.GetArrayElementAtIndex(k).objectReferenceValue = tidy[k];
+            }
+            so.FindProperty("dressing").objectReferenceValue = dressing;
+            so.FindProperty("occupant").objectReferenceValue = bed.Body.parent.gameObject; // corps + drap bombé
+            so.FindProperty("body").objectReferenceValue = bed.Head;
+            so.FindProperty("healthyMaterial").objectReferenceValue = AssetDatabase.LoadAssetAtPath<Material>($"{Root}/Art/Materials/M_Patient_{patientName}.mat");
+            so.FindProperty("woundedMaterial").objectReferenceValue = bed.Head.sharedMaterial;
+            var dirt = so.FindProperty("woundObjects");
+            dirt.arraySize = 1;
+            dirt.GetArrayElementAtIndex(0).objectReferenceValue = bed.Body.Find("WoundDirt").gameObject;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            return B.SavePrefab(root, $"{PrefabDir}/PatientBed_{patientName}.prefab");
         }
 
         // ------------------------------------------------------------------ Scène CareTest

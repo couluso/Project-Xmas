@@ -24,6 +24,10 @@ namespace Mowtow.Care
         [Tooltip("Légère rotation de la caméra vers le curseur (degrés).")]
         [SerializeField] private Vector2 cursorParallax = new Vector2(4f, 3f);
         [SerializeField] private LayerMask mouseMask = ~0;
+        [Tooltip("Facultatif : lit qui regroupe plusieurs soins (c'est lui qui choisit le soin à faire).")]
+        [SerializeField] private PatientCare patient;
+        [Tooltip("Avec un lit : ce soin se lance en regardant le poste lui-même (bureau), pas la patiente.")]
+        [SerializeField] private bool startAtStation;
 
         [Header("Sons")]
         [SerializeField] protected AudioSource sfx;
@@ -35,6 +39,9 @@ namespace Mowtow.Care
 
         public string CareName => careName;
         public bool IsDone { get; private set; }
+
+        /// <summary>Nombre de soins en cours (le calepin ne s'ouvre pas pendant un geste).</summary>
+        public static int ActiveSessions { get; private set; }
         public bool InSession { get; private set; }
 
         protected Camera Cam { get; private set; }
@@ -59,12 +66,28 @@ namespace Mowtow.Care
         private bool locked;
         private Vector2 parallax;
 
-        public override string Prompt => IsDone ? $"{careName} : fait" : $"Soigner — {careName}";
+        public PatientCare Patient => patient;
+        public bool StartsAtStation => startAtStation;
 
-        public override bool CanInteract(PlayerInteractor who) => !IsDone && !InSession && base.CanInteract(who);
+        private bool OwnStart => patient == null || startAtStation;
 
+        public override string Prompt => !OwnStart ? patient.Prompt : IsDone ? $"{careName} : fait" : promptText;
+
+        public override bool CanInteract(PlayerInteractor who) =>
+            !OwnStart ? patient.CanInteract(who)
+                      : !IsDone && !InSession && (patient == null || patient.Next == this) && base.CanInteract(who);
+
+        // Regarder n'importe quel objet du lit lance le soin suivant de la patiente (sauf un poste à part, comme le bureau)
         protected override void OnInteract(PlayerInteractor who)
         {
+            if (!OwnStart) patient.Interact(who);
+            else Begin(who);
+        }
+
+        /// <summary>Ouvre la session de soin (caméra sur le geste, curseur libre).</summary>
+        public void Begin(PlayerInteractor who)
+        {
+            if (IsDone || InSession) return;
             interactor = who;
             camT = who.transform;
             Cam = who.GetComponent<Camera>();
@@ -76,6 +99,7 @@ namespace Mowtow.Care
 
             SetPlayerLocked(true);
             InSession = true;
+            ActiveSessions++;
             leaving = false;
             locked = false;
             blend = 0f;
@@ -141,11 +165,21 @@ namespace Mowtow.Care
                     camT.localPosition = Vector3.zero;
                     camT.localRotation = Quaternion.identity;
                     InSession = false;
+                    ActiveSessions = Mathf.Max(0, ActiveSessions - 1);
                     SetPlayerLocked(false);
                     if (Fov != null) Fov.ExternalOffset = 0f;
                 }
             }
         }
+
+        private void OnDisable()
+        {
+            if (InSession) ActiveSessions = Mathf.Max(0, ActiveSessions - 1);
+            InSession = false;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => ActiveSessions = 0;
 
         private static float Smooth(float t) => t * t * (3f - 2f * t);
 
@@ -293,6 +327,13 @@ namespace Mowtow.Care
         {
             yield return new WaitForSecondsRealtime(delay);
             Leave();
+        }
+
+        /// <summary>Poste réutilisable (accueil) : redevient faisable une fois la session finie.</summary>
+        protected void ResetDone()
+        {
+            IsDone = false;
+            locked = false;
         }
 
         /// <summary>Empêche de quitter (pendant une action en cours).</summary>

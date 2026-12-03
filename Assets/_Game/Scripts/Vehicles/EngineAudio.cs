@@ -16,9 +16,9 @@ namespace Mowtow.Vehicles
         [SerializeField] private AudioSource low;
         [SerializeField] private AudioSource mid;
         [SerializeField] private AudioSource high;
-        [SerializeField] private float lowBaseRpm = 2000f;
-        [SerializeField] private float midBaseRpm = 5000f;
-        [SerializeField] private float highBaseRpm = 8500f;
+        [SerializeField] private float lowBaseRpm = 1500f;
+        [SerializeField] private float midBaseRpm = 3810f;
+        [SerializeField] private float highBaseRpm = 7530f;
         [SerializeField, Range(0f, 1f)] private float engineVolume = 0.8f;
 
         [Header("Vent")]
@@ -88,8 +88,10 @@ namespace Mowtow.Vehicles
             gain = Mathf.MoveTowards(gain, audible ? 1f : 0f, dt * (audible ? 4f : 1.5f));
             load = Mathf.Lerp(load, bike.Throttle, 1f - Mathf.Exp(-8f * dt));
 
-            float wLow = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2500f, 4800f, rpm));
-            float wHigh = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(6200f, 8600f, rpm));
+            // Fondu en échelle log entre deux couches voisines : chaque boucle est pure à son régime d'enregistrement
+            float lr = Mathf.Log(rpm);
+            float wLow = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(Mathf.Log(lowBaseRpm), Mathf.Log(midBaseRpm), lr));
+            float wHigh = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(Mathf.Log(midBaseRpm), Mathf.Log(highBaseRpm), lr));
             float wMid = Mathf.Clamp01(1f - wLow - wHigh);
 
             float baseVol = engineVolume * gain * Mathf.Lerp(0.55f, 1f, load);

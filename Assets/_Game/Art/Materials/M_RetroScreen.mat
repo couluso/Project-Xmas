@@ -28,10 +28,10 @@ Material:
     - _ChromaOffset: 0.0012
     - _ColorLevels: 40
     - _Distortion: 0
-    - _DitherStrength: 0.6
-    - _ScanlineIntensity: 0.06
+    - _DitherStrength: 0.35
+    - _ScanlineIntensity: 0.03
     - _VerticalResolution: 480
-    - _Wobble: 0.0008
+    - _Wobble: 0.0004
     m_Colors: []
   m_BuildTextureStacks: []
   m_AllowLocking: 1

@@ -277,7 +277,7 @@ namespace Mowtow.EditorTools
 
             var grain = Add<FilmGrain>(profile);
             grain.type.value = FilmGrainLookup.Medium3;
-            grain.intensity.value = 0.3f;
+            grain.intensity.value = 0.12f;
             grain.response.value = 0.8f;
 
             var chroma = Add<ChromaticAberration>(profile);

@@ -59,12 +59,25 @@ Chaque soin réussi : flash doux, son « validation », la jauge de garde progre
 - Pansement : frotter la plaie avec la compresse (mousse, la plaie s'éclaircit) → poser le pansement → le lisser pli par pli.
 - Médicaments : trier les comprimés dans le pilulier Matin/Midi/Soir selon l'ordonnance (« lit 7 »).
 - Feedback commun : objet survolé qui s'éclaircit, curseur qui pulse et se contracte au clic, « ÉTAPE n / N » dans le titre, caméra qui respire légèrement.
-- Patients : corps sous le drap qui respire (`PatientBreathing`), tête qui bouge à peine, doigts qui se crispent parfois. `RateMultiplier` / `Stillness` prévus pour J3.
+- Patients : scans Renderpeople (CC-BY) posés allongés par `Editor/MowtowPatientBuilder.cs` → `Prefabs/Care/PatientBody_Claudia|Carla`,
+  bras gauche paume vers le haut, manche retroussée ; les accessoires de soin (garrot, brassard, cathéter) sont placés
+  d'après des coupes du vrai bras (pas de veines modélisées). Le drap est un volume simple qui respire.
+- Variante blessée `PatientBody_Claudia_Blessee` (Prefab Variant) : éraflure peinte dans la texture de l'avant-bras,
+  fine couche de saleté `WoundDirt` qui épouse la peau, repère `WoundCenter` (X le long du bras, Y = normale) sur lequel
+  se calent la zone à frotter et le pansement.
+- (J2 d'origine) corps sous le drap qui respire (`PatientBreathing`), tête qui bouge à peine, doigts qui se crispent parfois. `RateMultiplier` / `Stillness` prévus pour J3.
 - `ShiftTracker` compte la garde (« GARDE 2 / 5 ») et lève `onShiftComplete` — à brancher sur l'événement de fin de nuit en J3/J4.
 
 ### Stress (santé mentale)
 Valeur cachée 0→1 pilotée par la nuit et les événements. Pilote : vignette, aberration chromatique,
 grain, distorsion de lentille, désaturation, tinnitus, respiration.
+
+**Implémenté (J3)** — scripts `Assets/_Game/Scripts/Horror/`, prefabs `Prefabs/Horror/`, scène de test `HorrorTest` (salle de CareTest + couloir + porte), builder `Editor/MowtowJ3Builder.cs`.
+- `StressManager` (un par scène) : base de la nuit + pics qui retombent. Pilote le volume `VP_Mowtow_Stress` (poids = stress), la distorsion RetroScreen (globale `_MowtowStress`), acouphène, respiration haletante, cœur, tremblement caméra, FOV qui se resserre.
+- `TriggerZone` : zone posée dans la scène, condition de regard facultative (« regarde » / « ne regarde PAS » un point). Calque Ignore Raycast pour ne pas gêner l'interaction.
+- Événements `HorrorEvent` (délai, stress, secousse, stinger, UnityEvents de début/fin pour enchaîner) : `DoorEvent` (claque, ferme, verrouille), `NeonEvent` (crise, mort, rallumage), `MonitorEvent` (arythmie, asystolie), `PatientEvent` (s'immobilise, panique, tourne la tête vers le joueur), `SoundEvent`, `SilenceEvent`, `ShiftEndEvent` (carton « FIN DE GARDE », branché sur `ShiftTracker.onShiftComplete`).
+- Prefabs : `Door` (interactive, se verrouille), `HeartMonitor` (bips scriptés, écran qui pulse, FC affichée), `StressManager`, `TriggerZone`, `UI/TitleCard`. `StressSource` fait monter le stress près d'un point (lit 7).
+- HorrorTest : coups au fond du couloir dans le dos, la porte claque quand on entre, la patiente du lit 1 tourne la tête quand on regarde ailleurs, néon central qui grille + arythmie au centre de la salle, crise des néons + silence + carton en fin de garde. Touches F1–F12 et +/- (`HorrorDebugKeys`) pour tout rejouer.
 
 ## Direction artistique (art bible)
 - **Style** : low poly réaliste, textures 128-256 px en filtrage Point, pas de lissage ; post-process VHS léger (pixellisation douce, grain, aberration, vignette).
@@ -75,6 +88,17 @@ grain, distorsion de lentille, désaturation, tinnitus, respiration.
 - Ambiances : vent, grillons, bourdonnement des néons, ventilation, pluie (nuit 2).
 - Mixer : Master / Music / SFX / Ambience / UI, paramètres exposés `MusicVol` / `SFXVol`.
 - Moments clés en silence total avant un événement.
+
+**Implémenté (sons réels)** — `Editor/MowtowRealAudio.cs` (menu *Mowtow/Builders/Sons réels*) découpe des enregistrements
+Freesound CC0 (`Audio/Source/Freesound`) et écrase les WAV placeholder aux mêmes chemins (références conservées).
+Ces WAV sont marqués `mowtow:real` : les builders J0-J3 ne les régénèrent plus.
+- Moteur : 3 boucles réelles calées sur un nombre entier de cycles d'allumage, régimes d'enregistrement 1500 / 3810 / 7530 tr/min
+  (`EngineAudio`, fondu en échelle log entre couches).
+- Ambiances épurées pour le sentiment de vide : pas de bruits d'hôpital, juste une pièce vide (-38 dB) et un néon discret (-34 dB).
+- Retours de test : pas de respiration de panique, aucun « boom » (stinger) sur les événements ;
+  la porte claque toujours et grince quand elle se rouvre.
+- Regard : quand la patiente se met à fixer le joueur, elle le suit des yeux pendant tout le soin en cours (`PatientEvent.followDuringCare`).
+- Le bras de soin a un collider qui épouse sa forme (`ArmCollider`, généré avec le corps) : compresse et seringue glissent sur la peau.
 
 ## Architecture technique
 - Tout est **dans la scène et en prefabs** (pas de script d'amorçage qui instancie tout).
@@ -88,5 +112,20 @@ grain, distorsion de lentille, désaturation, tinnitus, respiration.
 - **J2 Soins** : 5 mini-jeux en prefabs.
 - **J3 Horreur** : TriggerZone, HorrorEvent, stress → post-process, lumières.
 - **J4 Nuit 1** complète (vertical slice).
+  Choix validés : une seule scène `Night01` (maison → route → clinique, sans chargement).
+  Départ dans la maison (salon/cuisine mal rangé), R7 garée dans la cour.
+  3 patients, nombre et types de soins tirés au hasard à chaque partie.
+  Fin : bruit de réveil à la fin du service, retour à la moto, fondu après un trajet
+  (durée réglable, pour accueillir des événements sur la route).
+  Implémenté (menu `Mowtow/Builders/J4 - Construire la Nuit 1`, `Editor/MowtowJ4Builder.cs`) :
+  - Maison 8×6 m à l'origine, route « Route_Maison_Clinique » (~1,3 km), clinique « des Pins »
+    (hall, couloir, 3 chambres, réserve verrouillée).
+  - Lits-prefabs `Prefabs/Care/PatientBed_<nom>` : `PatientCare` tire 1 à 3 soins (ordre conservé),
+    n'active que le poste en cours et range le matériel du soin fini.
+  - Déroulé (objet `Deroule`) : carton « NUIT 1 / 23:47 » → objectifs (`ObjectiveHUD`) →
+    réveil sur `ShiftTracker.onShiftComplete` → `RideHomeEvent` (`rideDuration` réglable) →
+    carton « FIN DE LA NUIT 1 / 06:31 », moto verrouillée dans le noir.
+  - Événements : cerf sur la route (`CrossingEvent`), moniteur désynchronisé, porte qui se referme,
+    réserve verrouillée, regard du lit 7.
 - **J5 Nuits 2-3 + fin**.
 - **J6 Shell & polish** : menu, options, sauvegarde, crédits, message secret, build PC.

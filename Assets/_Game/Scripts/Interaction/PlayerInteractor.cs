@@ -21,7 +21,9 @@ namespace Mowtow.Interaction
         private void Update()
         {
             Interactable found = null;
-            if (!Locked && Physics.SphereCast(transform.position, radius, transform.forward, out RaycastHit hit, range, mask, QueryTriggerInteraction.Collide))
+            // Le calque « Ignore Raycast » (zones de déclenchement) ne doit jamais masquer un objet
+            int layers = mask & Physics.DefaultRaycastLayers;
+            if (!Locked && Physics.SphereCast(transform.position, radius, transform.forward, out RaycastHit hit, range, layers, QueryTriggerInteraction.Collide))
             {
                 found = hit.collider.GetComponentInParent<Interactable>();
                 if (found != null && !found.CanInteract(this)) found = null;

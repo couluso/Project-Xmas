@@ -153,8 +153,13 @@ namespace Mowtow.EditorTools
             return s;
         }
 
-        public static void WriteWav(string path, float[] samples)
+        /// <summary>
+        /// Écrit un WAV mono 16 bits. Un son remplacé par un vrai enregistrement (voir <see cref="MowtowAudioCutter"/>)
+        /// n'est jamais écrasé par sa version synthétique, sauf <paramref name="force"/>.
+        /// </summary>
+        public static void WriteWav(string path, float[] samples, bool force = false)
         {
+            if (!force && UnityEditor.AssetImporter.GetAtPath(path)?.userData == MowtowAudioCutter.RealTag) return;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             using var fs = new FileStream(path, FileMode.Create);
             using var bw = new BinaryWriter(fs);

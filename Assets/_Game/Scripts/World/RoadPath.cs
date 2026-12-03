@@ -127,10 +127,10 @@ namespace Mowtow.World
             const int perSpan = 24;
             for (int s = 0; s < spans; s++)
             {
-                Vector3 p0 = points[Wrap(s - 1, count)];
-                Vector3 p1 = points[Wrap(s, count)];
-                Vector3 p2 = points[Wrap(s + 1, count)];
-                Vector3 p3 = points[Wrap(s + 2, count)];
+                Vector3 p0 = points[Index(s - 1, count)];
+                Vector3 p1 = points[Index(s, count)];
+                Vector3 p2 = points[Index(s + 1, count)];
+                Vector3 p3 = points[Index(s + 2, count)];
                 for (int i = 0; i < perSpan; i++) dense.Add(CatmullRom(p0, p1, p2, p3, i / (float)perSpan));
             }
             if (!closedLoop) dense.Add(points[count - 1]);
@@ -181,13 +181,10 @@ namespace Mowtow.World
                 string dir = "Assets/_Game/Art/Models/Generated";
                 System.IO.Directory.CreateDirectory(dir);
                 string path = $"{dir}/{gameObject.scene.name}_{name}_{childName}.asset";
-                var existing = UnityEditor.AssetDatabase.LoadAssetAtPath<Mesh>(path);
-                if (existing != null)
-                {
-                    UnityEditor.EditorUtility.CopySerialized(mesh, existing);
-                    mesh = existing;
-                }
-                else UnityEditor.AssetDatabase.CreateAsset(mesh, path);
+                // CopySerialized sur un Mesh existant laisse des tampons GPU périmés (rails fantômes) :
+                // on remplace l'asset entier.
+                if (UnityEditor.AssetDatabase.LoadAssetAtPath<Mesh>(path) != null) UnityEditor.AssetDatabase.DeleteAsset(path);
+                UnityEditor.AssetDatabase.CreateAsset(mesh, path);
             }
 #endif
 
@@ -208,6 +205,9 @@ namespace Mowtow.World
         }
 
         private static int Wrap(int i, int n) => ((i % n) + n) % n;
+
+        // Route ouverte : les extrémités se prolongent elles-mêmes (pas de virage vers l'autre bout)
+        private int Index(int i, int n) => closedLoop ? Wrap(i, n) : Mathf.Clamp(i, 0, n - 1);
 
         private static Vector3 CatmullRom(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
         {

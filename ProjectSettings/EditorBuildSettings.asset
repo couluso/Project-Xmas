@@ -6,6 +6,9 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/_Game/Scenes/Night01.unity
+    guid: 850c0b4cf059d024196b4d472b50adb2
+  - enabled: 1
     path: Assets/_Game/Scenes/Sandbox.unity
     guid: 1198821ed4c9eb242afec5cef3d0dbc6
   - enabled: 1
@@ -17,5 +20,8 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/_Game/Scenes/CareTest.unity
     guid: c9c4d671ff887c644ac5f6dbc8d405e9
+  - enabled: 1
+    path: Assets/_Game/Scenes/HorrorTest.unity
+    guid: 4c13e970cb61d464c8964c8ba3d90fb3
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

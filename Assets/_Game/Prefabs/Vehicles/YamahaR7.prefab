@@ -7267,9 +7267,9 @@ MonoBehaviour:
   low: {fileID: 2124117017834338438}
   mid: {fileID: 6737944261197456216}
   high: {fileID: 6541207751394218299}
-  lowBaseRpm: 2000
-  midBaseRpm: 5000
-  highBaseRpm: 8500
+  lowBaseRpm: 1500
+  midBaseRpm: 3810
+  highBaseRpm: 7530
   engineVolume: 0.8
   wind: {fileID: 2058677151484287039}
   windVolume: 0.6
