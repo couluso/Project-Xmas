@@ -1,0 +1,2 @@
+- [Mowtow ticoun project](project-mowtow-ticoun.md) — Unity FPS horror gift game, due Christmas 2026
+- [Dev rules](dev-rules-mowtow.md) — never touch git/GitHub, scene GameObjects + prefabs, milestones

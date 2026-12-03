@@ -1,0 +1,168 @@
+using System.Collections;
+using TMPro;
+using UnityEngine;
+
+namespace Mowtow.Care
+{
+    /// <summary>
+    /// Perfusion : accrocher la poche au pied, puis régler le débit à la molette (ou en glissant sur la roulette)
+    /// jusqu'à la prescription, et le tenir quelques secondes. Les gouttes tombent au rythme réel.
+    /// </summary>
+    public class IVStation : CareStation
+    {
+        private enum Phase { Hang, Adjust, Done }
+
+        [Header("Objets")]
+        [SerializeField] private Transform bag;
+        [SerializeField] private Collider bagCollider;
+        [SerializeField] private Transform bagHook;
+        [SerializeField] private GameObject tubing;
+        [SerializeField] private Transform roller;
+        [SerializeField] private Collider rollerCollider;
+        [SerializeField] private Transform drop;
+        [SerializeField] private Transform dropFrom;
+        [SerializeField] private Transform dropTo;
+        [SerializeField] private TMP_Text display;
+
+        [Header("Débit (gouttes/min)")]
+        [SerializeField] private float targetRate = 30f;
+        [SerializeField] private float tolerance = 3f;
+        [SerializeField] private float holdTime = 2.5f;
+        [SerializeField] private float maxRate = 90f;
+        [SerializeField] private float scrollStep = 2f;
+
+        [Header("Sons")]
+        [SerializeField] private AudioClip hangClip;
+        [SerializeField] private AudioClip dripClip;
+        [SerializeField] private AudioClip tickClip;
+
+        private Phase phase;
+        private float rate;
+        private float inRange;
+        private float dropTimer;
+        private float dropAnim = -1f;
+        private float lastTick;
+        private Vector3 bagPos;
+        private Quaternion bagRot;
+        private Vector3 tubingScale;
+
+        private void Awake()
+        {
+            bagPos = bag.localPosition;
+            bagRot = bag.localRotation;
+            if (tubing != null) tubingScale = tubing.transform.localScale;
+            if (drop != null) drop.gameObject.SetActive(false);
+        }
+
+        protected override void OnBegin()
+        {
+            StopAllCoroutines();
+            bag.localPosition = bagPos;
+            bag.localRotation = bagRot;
+            if (tubing != null) tubing.SetActive(false);
+            rate = 0f;
+            inRange = 0f;
+            UpdateDisplay();
+            phase = Phase.Hang;
+            Step(1, 2);
+            Instruction("Accrochez la poche au pied à perfusion");
+            SetHover(bagCollider);
+        }
+
+        protected override void OnEnd(bool success)
+        {
+            if (!success) StopAllCoroutines();
+        }
+
+        protected override void Tick(float dt)
+        {
+            if (phase == Phase.Hang)
+            {
+                if (Clicked && MouseOver(bagCollider)) StartCoroutine(Hang());
+            }
+            else if (phase == Phase.Adjust)
+            {
+                float before = rate;
+                rate += Scroll * scrollStep;
+                if (Held && MouseOver(rollerCollider)) rate += MouseDelta.y * 0.12f;
+                rate = Mathf.Clamp(rate, 0f, maxRate);
+                if (Mathf.Abs(rate - lastTick) >= 2f)
+                {
+                    lastTick = rate;
+                    Play(tickClip, 0.5f, rate > before ? 1.1f : 0.9f);
+                }
+                roller.localRotation = Quaternion.Euler(rate * -6f, 0f, 0f);
+
+                bool ok = Mathf.Abs(rate - targetRate) <= tolerance;
+                inRange = ok ? inRange + dt : Mathf.Max(0f, inRange - dt * 2f);
+                Progress(inRange / holdTime);
+                Instruction(ok ? "Parfait... laissez couler" : $"Réglez le débit à {targetRate:0} gouttes/min (molette)");
+                UpdateDisplay();
+                if (inRange >= holdTime)
+                {
+                    phase = Phase.Done;
+                    Complete();
+                }
+            }
+
+            UpdateDrops(dt);
+        }
+
+        private void UpdateDrops(float dt)
+        {
+            if (drop == null || phase == Phase.Hang) return;
+            if (rate > 0.5f)
+            {
+                dropTimer += dt * rate / 60f;
+                if (dropTimer >= 1f)
+                {
+                    dropTimer -= 1f;
+                    dropAnim = 0f;
+                    drop.gameObject.SetActive(true);
+                }
+            }
+            if (dropAnim >= 0f)
+            {
+                dropAnim += dt / 0.22f;
+                float t = dropAnim * dropAnim;
+                drop.position = Vector3.Lerp(dropFrom.position, dropTo.position, t);
+                drop.localScale = Vector3.one * 0.006f * (1f + 0.4f * (1f - dropAnim));
+                if (dropAnim >= 1f)
+                {
+                    dropAnim = -1f;
+                    drop.gameObject.SetActive(false);
+                    Play(dripClip, 0.35f, 1f, 0.12f);
+                }
+            }
+        }
+
+        private void UpdateDisplay()
+        {
+            if (display == null) return;
+            bool ok = Mathf.Abs(rate - targetRate) <= tolerance;
+            display.text = $"<size=60%>DÉBIT</size>\n<color={(ok ? "#9CF0A8" : "#F0E6C8")}>{rate:00}</color> <size=50%>gt/min</size>";
+        }
+
+        private IEnumerator Hang()
+        {
+            phase = Phase.Done;
+            SetHover();
+            Play(hangClip, 0.8f);
+            yield return Fly(bag, bagHook.position, bagHook.rotation, 0.55f, 0.15f);
+            Play(hangClip, 1f, 1.2f);
+            if (tubing != null)
+            {
+                tubing.SetActive(true);
+                for (float t = 0f; t < 1f; t += Time.deltaTime / 0.3f)
+                {
+                    tubing.transform.localScale = new Vector3(tubingScale.x, tubingScale.y * t, tubingScale.z);
+                    yield return null;
+                }
+                tubing.transform.localScale = tubingScale;
+            }
+            phase = Phase.Adjust;
+            SetHover(rollerCollider);
+            Step(2, 2);
+        }
+    }
+}

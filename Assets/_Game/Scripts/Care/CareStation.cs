@@ -1,0 +1,320 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using Mowtow.Feel;
+using Mowtow.Interaction;
+using Mowtow.Player;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Mowtow.Care
+{
+    /// <summary>
+    /// Base des soins (mini-jeux diégétiques). En interagissant, la caméra glisse vers <see cref="viewPoint"/>,
+    /// le joueur est figé et la souris devient un curseur pour manipuler les objets du poste.
+    /// Clic droit / Échap : quitter. Hériter et implémenter <see cref="OnBegin"/> et <see cref="Tick"/>.
+    /// </summary>
+    public abstract class CareStation : Interactable
+    {
+        [Header("Soin")]
+        [SerializeField] private string careName = "Soin";
+        [SerializeField] protected Transform viewPoint;
+        [SerializeField] protected CareHUD hud;
+        [SerializeField] private float blendTime = 0.55f;
+        [Tooltip("Légère rotation de la caméra vers le curseur (degrés).")]
+        [SerializeField] private Vector2 cursorParallax = new Vector2(4f, 3f);
+        [SerializeField] private LayerMask mouseMask = ~0;
+
+        [Header("Sons")]
+        [SerializeField] protected AudioSource sfx;
+        [SerializeField] private AudioClip successClip;
+        [SerializeField] private AudioClip failClip;
+        [SerializeField] private AudioClip pickupClip;
+
+        public event Action<CareStation> Completed;
+
+        public string CareName => careName;
+        public bool IsDone { get; private set; }
+        public bool InSession { get; private set; }
+
+        protected Camera Cam { get; private set; }
+        protected FovKick Fov { get; private set; }
+        protected Mouse M => Mouse.current;
+        protected bool Clicked => M != null && M.leftButton.wasPressedThisFrame;
+        protected bool Held => M != null && M.leftButton.isPressed;
+        protected bool Released => M != null && M.leftButton.wasReleasedThisFrame;
+        protected float Scroll => M != null ? Mathf.Clamp(M.scroll.ReadValue().y / 120f, -3f, 3f) : 0f;
+        protected Vector2 MouseDelta => M != null ? M.delta.ReadValue() : Vector2.zero;
+
+        private PlayerInteractor interactor;
+        private PlayerInputHandler input;
+        private FirstPersonController controller;
+        private FirstPersonLook look;
+        private Transform camT;
+        private Collider[] hoverTargets = Array.Empty<Collider>();
+        private Vector3 fromPos;
+        private Quaternion fromRot;
+        private float blend;
+        private bool leaving;
+        private bool locked;
+        private Vector2 parallax;
+
+        public override string Prompt => IsDone ? $"{careName} : fait" : $"Soigner — {careName}";
+
+        public override bool CanInteract(PlayerInteractor who) => !IsDone && !InSession && base.CanInteract(who);
+
+        protected override void OnInteract(PlayerInteractor who)
+        {
+            interactor = who;
+            camT = who.transform;
+            Cam = who.GetComponent<Camera>();
+            Fov = who.GetComponent<FovKick>();
+            input = who.GetComponentInParent<PlayerInputHandler>();
+            controller = who.GetComponentInParent<FirstPersonController>();
+            look = who.GetComponentInParent<FirstPersonLook>();
+            if (hud == null) hud = FindAnyObjectByType<CareHUD>();
+
+            SetPlayerLocked(true);
+            InSession = true;
+            leaving = false;
+            locked = false;
+            blend = 0f;
+            fromPos = camT.position;
+            fromRot = camT.rotation;
+            if (hud != null) hud.Open(careName);
+            Play(pickupClip, 0.6f);
+            OnBegin();
+        }
+
+        private void SetPlayerLocked(bool value)
+        {
+            if (controller != null) controller.MovementLocked = value;
+            if (look != null) look.LookLocked = value;
+            if (interactor != null) interactor.Locked = value;
+            if (input != null)
+            {
+                input.CursorFree = value;
+                input.SetCursorLocked(!value);
+            }
+            Cursor.lockState = value ? CursorLockMode.Confined : CursorLockMode.Locked;
+            Cursor.visible = false; // curseur dessiné par le CareHUD
+        }
+
+        private void Update()
+        {
+            if (!InSession) return;
+            float dt = Time.unscaledDeltaTime;
+
+            if (!leaving)
+            {
+                blend = Mathf.MoveTowards(blend, 1f, dt / blendTime);
+                Vector2 n = MouseNormalized();
+                parallax = Vector2.Lerp(parallax, n, 1f - Mathf.Exp(-4f * dt));
+                float e = Smooth(blend);
+                // Respiration de la soignante : la caméra ne reste jamais parfaitement immobile
+                float t = Time.unscaledTime;
+                Vector2 breath = new Vector2(Mathf.Sin(t * 1.1f) * 0.35f + Mathf.Sin(t * 0.37f) * 0.2f, Mathf.Sin(t * 0.8f + 1.3f) * 0.3f);
+                Quaternion target = viewPoint.rotation * Quaternion.Euler(-parallax.y * cursorParallax.y + breath.y, parallax.x * cursorParallax.x + breath.x, 0f);
+                Vector3 bob = viewPoint.up * (Mathf.Sin(t * 1.1f) * 0.0025f);
+                camT.SetPositionAndRotation(Vector3.Lerp(fromPos, viewPoint.position + bob, e), Quaternion.Slerp(fromRot, target, e));
+
+                if (hud != null)
+                {
+                    Collider hovered = HoverHit();
+                    hud.SetCursor(M != null ? M.position.ReadValue() : Vector2.zero, hovered != null);
+                    if (Clicked) hud.PunchCursor();
+                    UpdateGlow(hovered, dt);
+                }
+
+                if (!locked && Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) Leave();
+                else if (!locked && M != null && M.rightButton.wasPressedThisFrame) Leave();
+                else if (blend > 0.6f) Tick(Time.deltaTime);
+            }
+            else
+            {
+                blend = Mathf.MoveTowards(blend, 0f, dt / (blendTime * 0.8f));
+                Transform parent = camT.parent;
+                float e = Smooth(blend);
+                camT.SetPositionAndRotation(Vector3.Lerp(parent.position, fromPos, e), Quaternion.Slerp(parent.rotation, viewPoint.rotation, e));
+                if (blend <= 0f)
+                {
+                    camT.localPosition = Vector3.zero;
+                    camT.localRotation = Quaternion.identity;
+                    InSession = false;
+                    SetPlayerLocked(false);
+                    if (Fov != null) Fov.ExternalOffset = 0f;
+                }
+            }
+        }
+
+        private static float Smooth(float t) => t * t * (3f - 2f * t);
+
+        private Vector2 MouseNormalized()
+        {
+            if (M == null) return Vector2.zero;
+            Vector2 p = M.position.ReadValue();
+            return new Vector2(p.x / Screen.width * 2f - 1f, p.y / Screen.height * 2f - 1f);
+        }
+
+        /// <summary>Quitte le poste (le soin reprendra de zéro).</summary>
+        protected void Leave()
+        {
+            if (!InSession || leaving) return;
+            leaving = true;
+            fromPos = viewPoint.position;
+            UpdateGlow(null, 1f);
+            if (hud != null) hud.Close();
+            OnEnd(IsDone);
+        }
+
+        // ------------------------------------------------------------------ Aides pour les soins
+
+        /// <summary>Rayon souris → monde (ignore les triggers).</summary>
+        protected bool MouseRay(out RaycastHit hit)
+        {
+            hit = default;
+            if (Cam == null || M == null) return false;
+            Ray ray = Cam.ScreenPointToRay(M.position.ReadValue());
+            return Physics.Raycast(ray, out hit, 6f, mouseMask, QueryTriggerInteraction.Ignore);
+        }
+
+        protected bool MouseOver(Collider c) => c != null && MouseRay(out RaycastHit h) && h.collider == c;
+        protected bool MouseOver(Collider c, out RaycastHit hit) => MouseRay(out hit) && hit.collider == c;
+
+        /// <summary>Point sous la souris sur un plan (pour déplacer un objet tenu).</summary>
+        protected bool MouseOnPlane(Vector3 point, Vector3 normal, out Vector3 world)
+        {
+            world = point;
+            if (Cam == null || M == null) return false;
+            Ray ray = Cam.ScreenPointToRay(M.position.ReadValue());
+            var plane = new Plane(normal, point);
+            if (!plane.Raycast(ray, out float d)) return false;
+            world = ray.GetPoint(d);
+            return true;
+        }
+
+        /// <summary>Colliders qui font grossir le curseur quand on les survole.</summary>
+        protected void SetHover(params Collider[] targets)
+        {
+            hoverTargets = targets ?? Array.Empty<Collider>();
+            UpdateGlow(null, 1f);
+        }
+
+        private Collider HoverHit()
+        {
+            if (hoverTargets.Length == 0 || !MouseRay(out RaycastHit h)) return null;
+            return Array.IndexOf(hoverTargets, h.collider) >= 0 ? h.collider : null;
+        }
+
+        // ------------------------------------------------------------------ Surbrillance au survol
+
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private readonly List<Renderer> glowRenderers = new List<Renderer>();
+        private readonly List<Color> glowBase = new List<Color>();
+        private Collider glowCollider;
+        private float glow;
+        private MaterialPropertyBlock glowBlock;
+
+        /// <summary>Renderers à ne jamais éclaircir (couleur pilotée ailleurs).</summary>
+        protected virtual bool CanGlow(Renderer r) => true;
+
+        private void UpdateGlow(Collider hovered, float dt)
+        {
+            if (hovered != glowCollider)
+            {
+                ApplyGlow(0f);
+                glowRenderers.Clear();
+                glowBase.Clear();
+                glowCollider = hovered;
+                glow = 0f;
+                if (hovered != null)
+                    foreach (var r in hovered.GetComponentsInChildren<Renderer>())
+                    {
+                        if (!CanGlow(r) || r.sharedMaterial == null || !r.sharedMaterial.HasProperty(BaseColorId)) continue;
+                        glowRenderers.Add(r);
+                        glowBase.Add(r.sharedMaterial.GetColor(BaseColorId));
+                    }
+            }
+            glow = Mathf.MoveTowards(glow, hovered != null ? 1f : 0f, dt * 8f);
+            ApplyGlow(glow * (0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 8f)));
+        }
+
+        private void ApplyGlow(float k)
+        {
+            glowBlock ??= new MaterialPropertyBlock();
+            for (int i = 0; i < glowRenderers.Count; i++)
+            {
+                var r = glowRenderers[i];
+                if (r == null) continue;
+                r.GetPropertyBlock(glowBlock);
+                Color c = glowBase[i] * (1f + 0.45f * k) + new Color(0.07f, 0.09f, 0.08f) * k;
+                c.a = glowBase[i].a;
+                glowBlock.SetColor(BaseColorId, c);
+                r.SetPropertyBlock(glowBlock);
+            }
+        }
+
+        /// <summary>Affiche "étape i / n" à côté du nom du soin.</summary>
+        protected void Step(int index, int count) { if (hud != null) hud.SetStep(index, count); }
+
+        protected void Instruction(string text) { if (hud != null) hud.SetInstruction(text); }
+        protected void Progress(float value) { if (hud != null) hud.SetProgress(value); }
+
+        protected void Play(AudioClip clip, float volume = 1f, float pitch = 1f, float pitchJitter = 0.05f)
+        {
+            if (sfx == null || clip == null) return;
+            sfx.pitch = pitch * UnityEngine.Random.Range(1f - pitchJitter, 1f + pitchJitter);
+            sfx.PlayOneShot(clip, volume);
+        }
+
+        protected void Fail(string message)
+        {
+            Play(failClip, 0.8f);
+            CameraShaker.ShakeAll(0.22f);
+            if (hud != null) hud.Fail(message);
+        }
+
+        /// <summary>Soin réussi : flash, tampon, puis retour au joueur.</summary>
+        protected void Complete()
+        {
+            if (IsDone) return;
+            IsDone = true;
+            locked = true;
+            SetHover();
+            Play(successClip, 0.9f, 1f, 0f);
+            CameraShaker.ShakeAll(0.08f);
+            if (Fov != null) Fov.Punch(-12f);
+            if (hud != null) hud.Success();
+            Completed?.Invoke(this);
+            StartCoroutine(LeaveAfter(1.6f));
+        }
+
+        private IEnumerator LeaveAfter(float delay)
+        {
+            yield return new WaitForSecondsRealtime(delay);
+            Leave();
+        }
+
+        /// <summary>Empêche de quitter (pendant une action en cours).</summary>
+        protected void LockExit(bool value) => locked = value;
+
+        /// <summary>Déplace un objet en arc (local au parent actuel), avec une petite rotation.</summary>
+        protected IEnumerator Fly(Transform t, Vector3 worldPos, Quaternion worldRot, float duration, float arc = 0.08f)
+        {
+            Vector3 p0 = t.position;
+            Quaternion r0 = t.rotation;
+            for (float k = 0f; k < 1f; k += Time.deltaTime / duration)
+            {
+                float e = Smooth(k);
+                t.SetPositionAndRotation(Vector3.Lerp(p0, worldPos, e) + Vector3.up * (Mathf.Sin(k * Mathf.PI) * arc), Quaternion.Slerp(r0, worldRot, e));
+                yield return null;
+            }
+            t.SetPositionAndRotation(worldPos, worldRot);
+        }
+
+        /// <summary>Remet le soin à zéro (abandon) — à implémenter par chaque poste.</summary>
+        protected virtual void OnEnd(bool success) { }
+        protected abstract void OnBegin();
+        protected abstract void Tick(float dt);
+    }
+}

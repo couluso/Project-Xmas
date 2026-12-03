@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "beatmapmaker",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["C:/Users/t.fenart/Downloads/BeatMapMaker/BeatMapMaker/server.js"],
+      "port": 4321
+    },
+    {
+      "name": "music",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["C:/Users/THO~1/AppData/Local/Temp/claude/G---Projets-SoulBeater/975b01ea-29a0-4764-81fd-c6d6b4ea101e/scratchpad/cors_serve.py", "G:/_Projets/SoulBeater/Assets/Resources/Music/ogg"],
+      "port": 8766
+    }
+  ]
+}

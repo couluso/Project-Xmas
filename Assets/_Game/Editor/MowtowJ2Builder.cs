@@ -1,0 +1,942 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Mowtow.Care;
+using Mowtow.Interaction;
+using Mowtow.World;
+using TMPro;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+using B = Mowtow.EditorTools.MowtowJ0Builder;
+using Object = UnityEngine.Object;
+
+namespace Mowtow.EditorTools
+{
+    /// <summary>
+    /// Jalon J2 : les 5 soins (Constantes, Injection, Perfusion, Pansement, Médicaments) en prefabs,
+    /// le HUD de soin, et la salle de test CareTest. Chaque poste est un prefab autonome posé dans la scène.
+    /// Convention des postes : racine au sol, le joueur arrive par -Z, lit le long de X (tête en +X).
+    /// </summary>
+    public static class MowtowJ2Builder
+    {
+        private const string Root = "Assets/_Game";
+        private const string AudioDir = Root + "/Audio/Placeholder/Care";
+        private const string PrefabDir = Root + "/Prefabs/Care";
+        private const string ScenePath = Root + "/Scenes/CareTest.unity";
+
+        private static readonly Vector3 BedView = new Vector3(-0.2f, 1.28f, -0.42f);
+        private static readonly Vector3 BedLook = new Vector3(-0.2f, 0.7f, 0.12f);
+        private const float ArmY = 0.665f, ArmZ = 0.17f, ArmR = 0.0425f;
+        private const float ArmTop = ArmY + ArmR;
+
+        [MenuItem("Mowtow/Builders/J2 - Construire soins + CareTest")]
+        public static void BuildFromMenu()
+        {
+            bool overwrite = !File.Exists(ScenePath) ||
+                EditorUtility.DisplayDialog("Mowtow J2", "La scène CareTest existe déjà. La reconstruire ?", "Reconstruire", "Assets seulement");
+            Build(overwrite);
+        }
+
+        public static void Build(bool rebuildScene)
+        {
+            Directory.CreateDirectory(AudioDir);
+            Directory.CreateDirectory(PrefabDir);
+            Directory.CreateDirectory(Root + "/Prefabs/UI");
+            AssetDatabase.Refresh();
+
+            var a = BuildAudio();
+            var m = BuildMaterials();
+
+            var hud = BuildHudPrefab();
+            var prefabs = new[]
+            {
+                BuildVitals(m, a),
+                BuildInjection(m, a),
+                BuildIV(m, a),
+                BuildDressing(m, a),
+                BuildPills(m, a),
+            };
+            AssetDatabase.SaveAssets();
+
+            if (rebuildScene) BuildScene(prefabs, hud, m, a);
+            Debug.Log("[Mowtow] J2 construit.");
+        }
+
+        // ------------------------------------------------------------------ Audio
+
+        private class A
+        {
+            public AudioClip Success, Fail, Pickup, Squeeze, Velcro, Heart, Hiss, Needle, Plunger, Crinkle, Drip, Tick,
+                Rub, Rip, Press, Clink, Rattle, Monitor, RoomTone, NeonBuzz;
+        }
+
+        private static A BuildAudio()
+        {
+            var loops = new HashSet<string> { "loop_valve_hiss", "loop_swab_rub", "amb_heart_monitor_loop" };
+            var defs = new (string name, float[] data)[]
+            {
+                ("sfx_care_success", MowtowCareSynth.Success()),
+                ("sfx_care_fail", MowtowCareSynth.Fail()),
+                ("sfx_bp_squeeze", MowtowCareSynth.Squeeze(21)),
+                ("sfx_bp_velcro", MowtowCareSynth.Velcro(22)),
+                ("sfx_bp_heartbeat", MowtowCareSynth.Heart()),
+                ("loop_valve_hiss", MowtowCareSynth.HissLoop(23)),
+                ("sfx_needle_insert", MowtowCareSynth.NeedleClick(24)),
+                ("sfx_syringe_plunger", MowtowCareSynth.Plunger(25)),
+                ("sfx_iv_bag_crinkle", MowtowCareSynth.Crinkle(26)),
+                ("sfx_iv_drip", MowtowCareSynth.Drip(27)),
+                ("sfx_iv_roller_tick", MowtowCareSynth.Tick(28)),
+                ("loop_swab_rub", MowtowCareSynth.RubLoop(29)),
+                ("sfx_tape_rip", MowtowCareSynth.TapeRip(30)),
+                ("sfx_tape_press", MowtowCareSynth.Press(31)),
+                ("sfx_pill_clink", MowtowCareSynth.Clink(32)),
+                ("sfx_pill_rattle", MowtowCareSynth.Rattle(33)),
+                ("amb_heart_monitor_loop", MowtowCareSynth.MonitorLoop()),
+            };
+            foreach (var d in defs) MowtowAudioSynth.WriteWav($"{AudioDir}/{d.name}.wav", d.data);
+            AssetDatabase.Refresh();
+            foreach (var d in defs) B.ConfigureClip($"{AudioDir}/{d.name}.wav", loops.Contains(d.name));
+
+            AudioClip L(string n) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{AudioDir}/{n}.wav");
+            AudioClip J0(string n) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{Root}/Audio/Placeholder/{n}.wav");
+            return new A
+            {
+                Success = L("sfx_care_success"), Fail = L("sfx_care_fail"), Pickup = J0("sfx_interact_soft"),
+                Squeeze = L("sfx_bp_squeeze"), Velcro = L("sfx_bp_velcro"), Heart = L("sfx_bp_heartbeat"), Hiss = L("loop_valve_hiss"),
+                Needle = L("sfx_needle_insert"), Plunger = L("sfx_syringe_plunger"),
+                Crinkle = L("sfx_iv_bag_crinkle"), Drip = L("sfx_iv_drip"), Tick = L("sfx_iv_roller_tick"),
+                Rub = L("loop_swab_rub"), Rip = L("sfx_tape_rip"), Press = L("sfx_tape_press"),
+                Clink = L("sfx_pill_clink"), Rattle = L("sfx_pill_rattle"),
+                Monitor = L("amb_heart_monitor_loop"), RoomTone = J0("amb_room_tone_loop"), NeonBuzz = J0("amb_neon_buzz_loop"),
+            };
+        }
+
+        // ------------------------------------------------------------------ Matériaux
+
+        private class Mt
+        {
+            public Material Skin, Hair, Sheet, Mattress, BedFrame, Steel, Tray, Chrome, Rubber, Cuff, GaugeFace, NeedleRed, Zone,
+                Vein, Tourniquet, Bruise, Cotton, Glass, Liquid, Bag, Tube, PlasticWhite, Display, Wound, Bandage, Betadine,
+                PillWhite, PillRed, PillYellow, Organizer, Paper, Wood, Floor, Wall, Ceiling, Curtain, Dark;
+        }
+
+        private static Mt BuildMaterials()
+        {
+            return new Mt
+            {
+                Skin = B.Mat("M_Skin", B.Hex("C9A48C"), 0.35f),
+                Hair = B.Mat("M_Hair", B.Hex("1C1512"), 0.25f),
+                Sheet = B.Mat("M_BedSheet", B.Hex("CFCBBE"), 0.15f),
+                Mattress = B.Mat("M_Mattress", B.Hex("6F8A8C"), 0.3f),
+                BedFrame = B.Mat("M_BedFrame", B.Hex("8C9496"), 0.55f, 0.6f),
+                Steel = B.Mat("M_SteelTable", B.Hex("7F878A"), 0.6f, 0.8f),
+                Tray = B.Mat("M_SteelTray", B.Hex("A9B0B2"), 0.75f, 0.9f),
+                Chrome = B.Mat("M_Chrome", B.Hex("9AA0A6"), 0.7f, 0.9f),
+                Rubber = B.Mat("M_RubberBlack", B.Hex("17171A"), 0.35f),
+                Cuff = B.Mat("M_BPCuff", B.Hex("27344A"), 0.2f),
+                GaugeFace = B.Mat("M_GaugeFace", B.Hex("E6E2D6"), 0.6f),
+                NeedleRed = B.Mat("M_GaugeNeedle", B.Hex("B01818"), 0.5f, 0f, B.Hex("B01818") * 0.6f),
+                Zone = B.Mat("M_GaugeZone", B.Hex("3FA45A"), 0.4f, 0f, B.Hex("3FA45A") * 0.5f),
+                Vein = B.Mat("M_Vein", B.Hex("4A5878"), 0.4f),
+                Tourniquet = B.Mat("M_Tourniquet", B.Hex("3D6FB5"), 0.45f),
+                Bruise = B.Mat("M_Bruise", B.Hex("4A2A44"), 0.3f),
+                Cotton = B.Mat("M_Cotton", B.Hex("F2F0EA"), 0.05f),
+                Glass = Transparent("M_SyringeBarrel", new Color(0.85f, 0.9f, 0.95f, 0.28f), 0.9f),
+                Liquid = B.Mat("M_Liquid", B.Hex("D8E2C8"), 0.9f, 0f, B.Hex("D8E2C8") * 0.15f),
+                Bag = Transparent("M_IVBag", new Color(0.9f, 0.94f, 0.96f, 0.35f), 0.85f),
+                Tube = Transparent("M_IVTube", new Color(0.85f, 0.9f, 0.92f, 0.5f), 0.8f),
+                PlasticWhite = B.Mat("M_PlasticWhite", B.Hex("E4E2DA"), 0.5f),
+                Display = B.Mat("M_PumpBody", B.Hex("2A2E32"), 0.4f),
+                Wound = B.Mat("M_Wound", B.Hex("471A10"), 0.75f),
+                Bandage = B.Mat("M_Bandage", B.Hex("D9B896"), 0.2f),
+                Betadine = B.Mat("M_Betadine", B.Hex("6B2E10"), 0.7f),
+                PillWhite = B.Mat("M_PillWhite", B.Hex("EEEDE6"), 0.4f),
+                PillRed = B.Mat("M_PillRed", B.Hex("A31F25"), 0.7f),
+                PillYellow = B.Mat("M_PillYellow", B.Hex("E3C23A"), 0.5f),
+                Organizer = B.Mat("M_PillOrganizer", B.Hex("7FA6BA"), 0.6f),
+                Paper = B.Mat("M_Paper", B.Hex("E8E2D0"), 0.05f),
+                Wood = B.Mat("M_DeskWood", B.Hex("5A4636"), 0.3f),
+                Floor = B.Mat("M_ClinicLino", B.Hex("4F5B55"), 0.45f),
+                Wall = B.Mat("M_ClinicWall", B.Hex("B7BBAE"), 0.15f),
+                Ceiling = B.Mat("M_ClinicCeiling", B.Hex("8E9189"), 0.1f),
+                Curtain = B.Mat("M_Curtain", B.Hex("6E8C86"), 0.1f),
+                Dark = B.Mat("M_Dark", B.Hex("15181A"), 0.2f),
+            };
+        }
+
+        private static Material Transparent(string name, Color c, float smooth)
+        {
+            var mat = B.Mat(name, c, smooth);
+            mat.SetFloat("_Surface", 1f);
+            mat.SetFloat("_Blend", 0f);
+            mat.SetOverrideTag("RenderType", "Transparent");
+            mat.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            mat.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
+            mat.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
+            mat.SetFloat("_DstBlendAlpha", (float)BlendMode.OneMinusSrcAlpha);
+            mat.SetFloat("_ZWrite", 0f);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = (int)RenderQueue.Transparent;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        // ------------------------------------------------------------------ HUD
+
+        private static GameObject BuildHudPrefab()
+        {
+            var root = new GameObject("CareHUD", typeof(RectTransform));
+            var canvas = root.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 20;
+            var scaler = root.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920, 1080);
+            scaler.matchWidthOrHeight = 1f;
+
+            var flash = Img(root.transform, "Flash", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.85f, 1f, 0.9f, 0f), null);
+
+            // Panneau de consigne
+            var panel = Rect(root.transform, "Panel", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 110), new Vector2(980, 150));
+            var panelGroup = panel.gameObject.AddComponent<CanvasGroup>();
+            panelGroup.blocksRaycasts = false;
+            Img(panel, "Back", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(0.02f, 0.04f, 0.05f, 0.62f), "UI/Skin/UISprite.psd");
+            Img(panel, "Accent", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -3), Vector2.zero, B.ClinicNeon * new Color(1, 1, 1, 0.8f), null);
+            var title = Txt(panel, "Title", new Vector2(0, 1), new Vector2(1, 1), new Vector2(24, -46), new Vector2(-24, -10), "SOIN", 22, TextAlignmentOptions.Left, B.ClinicNeon);
+            title.characterSpacing = 12f;
+            var hint = Txt(panel, "Hint", new Vector2(0, 1), new Vector2(1, 1), new Vector2(24, -46), new Vector2(-24, -10), "[Clic droit]  Quitter", 22, TextAlignmentOptions.Right, new Color(1, 1, 1, 0.45f));
+            _ = hint;
+            var instruction = Txt(panel, "Instruction", new Vector2(0, 0), new Vector2(1, 1), new Vector2(24, 34), new Vector2(-24, -46), "", 30, TextAlignmentOptions.Center, B.DirtyWhite);
+            var progress = Rect(panel, "Progress", new Vector2(0, 0), new Vector2(1, 0), new Vector2(24, 14), new Vector2(-24, 24));
+            var progressGroup = progress.gameObject.AddComponent<CanvasGroup>();
+            Img(progress, "Back", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(1, 1, 1, 0.1f), "UI/Skin/UISprite.psd");
+            var fill = Img(progress, "Fill", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, B.ClinicNeon, "UI/Skin/UISprite.psd");
+            fill.type = Image.Type.Filled;
+            fill.fillMethod = Image.FillMethod.Horizontal;
+            fill.fillAmount = 0f;
+
+            // Curseur
+            var cursor = Rect(root.transform, "Cursor", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(22, 22));
+            var cursorImg = cursor.gameObject.AddComponent<Image>();
+            cursorImg.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
+            cursorImg.color = new Color(B.ClinicNeon.r, B.ClinicNeon.g, B.ClinicNeon.b, 0.6f);
+            cursorImg.raycastTarget = false;
+            var dot = Img(cursor, "Dot", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-3, -3), new Vector2(3, 3), new Color(0.02f, 0.04f, 0.05f, 0.9f), "UI/Skin/Knob.psd");
+            _ = dot;
+
+            // Tampon de validation
+            var stamp = Rect(root.transform, "Stamp", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 60), new Vector2(820, 150));
+            stamp.localRotation = Quaternion.Euler(0, 0, 7f);
+            var stampGroup = stamp.gameObject.AddComponent<CanvasGroup>();
+            stampGroup.blocksRaycasts = false;
+            Color stampColor = new Color(0.55f, 0.92f, 0.62f, 0.95f);
+            Img(stamp, "LineTop", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, -8), Vector2.zero, stampColor, null);
+            Img(stamp, "LineBottom", new Vector2(0, 0), new Vector2(1, 0), Vector2.zero, new Vector2(0, 8), stampColor, null);
+            var stampText = Txt(stamp, "Label", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, "SOIN VALIDÉ", 66, TextAlignmentOptions.Center, stampColor);
+            stampText.fontStyle = FontStyles.Bold;
+            stampText.characterSpacing = 10f;
+
+            // Erreur
+            var failRect = Rect(root.transform, "Fail", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -60), new Vector2(1200, 70));
+            var failGroup = failRect.gameObject.AddComponent<CanvasGroup>();
+            failGroup.blocksRaycasts = false;
+            var failLabel = Txt(failRect, "Label", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, "", 40, TextAlignmentOptions.Center, new Color(0.95f, 0.35f, 0.3f));
+            failLabel.fontStyle = FontStyles.Bold;
+
+            // Compteur de garde
+            var shift = Txt(root.transform, "Shift", new Vector2(1, 1), new Vector2(1, 1), new Vector2(-420, -80), new Vector2(-40, -30), "GARDE   0 / 5", 26, TextAlignmentOptions.Right, B.ClinicNeon);
+            shift.characterSpacing = 8f;
+
+            foreach (var t in root.GetComponentsInChildren<TMP_Text>(true))
+            {
+                var sh = t.gameObject.AddComponent<Shadow>();
+                sh.effectColor = new Color(0, 0, 0, 0.7f);
+                sh.effectDistance = new Vector2(2, -2);
+            }
+
+            var hud = root.AddComponent<CareHUD>();
+            B.Set(hud, "panelGroup", panelGroup);
+            B.Set(hud, "panel", panel);
+            B.Set(hud, "titleLabel", title);
+            B.Set(hud, "instructionLabel", instruction);
+            B.Set(hud, "progressGroup", progressGroup);
+            B.Set(hud, "progressFill", fill);
+            B.Set(hud, "cursor", cursor);
+            B.Set(hud, "cursorImage", cursorImg);
+            B.Set(hud, "stamp", stamp);
+            B.Set(hud, "stampGroup", stampGroup);
+            B.Set(hud, "failLabel", failLabel);
+            B.Set(hud, "failGroup", failGroup);
+            B.Set(hud, "flash", flash);
+            B.Set(hud, "shiftLabel", shift);
+            return B.SavePrefab(root, Root + "/Prefabs/UI/CareHUD.prefab");
+        }
+
+        private static RectTransform Rect(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 pos, Vector2 size)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = aMin; r.anchorMax = aMax;
+            r.anchoredPosition = pos; r.sizeDelta = size;
+            return r;
+        }
+
+        private static Image Img(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 offMin, Vector2 offMax, Color c, string sprite)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = aMin; r.anchorMax = aMax; r.offsetMin = offMin; r.offsetMax = offMax;
+            var img = go.AddComponent<Image>();
+            if (sprite != null) img.sprite = AssetDatabase.GetBuiltinExtraResource<Sprite>(sprite);
+            img.color = c;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        private static TMP_Text Txt(Transform parent, string name, Vector2 aMin, Vector2 aMax, Vector2 offMin, Vector2 offMax, string text, float size, TextAlignmentOptions align, Color c)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var r = (RectTransform)go.transform;
+            r.anchorMin = aMin; r.anchorMax = aMax; r.offsetMin = offMin; r.offsetMax = offMax;
+            var t = go.AddComponent<TextMeshProUGUI>();
+            t.text = text; t.fontSize = size; t.alignment = align; t.color = c; t.raycastTarget = false;
+            return t;
+        }
+
+        // ------------------------------------------------------------------ Socle commun : lit + patiente + desserte
+
+        private class Bed
+        {
+            public Collider Arm;
+            public Renderer Sheet, Head;
+        }
+
+        private static Bed BuildBed(Transform root, Mt m)
+        {
+            var bed = B.Child(root, "Bed", Vector3.zero);
+            P(bed, "Frame", PrimitiveType.Cube, new Vector3(0, 0.42f, 0.55f), new Vector3(2f, 0.08f, 0.95f), Vector3.zero, m.BedFrame, true);
+            foreach (var c in new[] { new Vector2(-0.92f, 0.14f), new Vector2(0.92f, 0.14f), new Vector2(-0.92f, 0.96f), new Vector2(0.92f, 0.96f) })
+            {
+                P(bed, "Leg", PrimitiveType.Cylinder, new Vector3(c.x, 0.2f, c.y), new Vector3(0.04f, 0.2f, 0.04f), Vector3.zero, m.BedFrame);
+                P(bed, "Wheel", PrimitiveType.Cylinder, new Vector3(c.x, 0.04f, c.y), new Vector3(0.07f, 0.015f, 0.07f), new Vector3(90, 0, 0), m.Rubber);
+            }
+            P(bed, "Mattress", PrimitiveType.Cube, new Vector3(0, 0.53f, 0.55f), new Vector3(1.95f, 0.14f, 0.92f), Vector3.zero, m.Mattress, true);
+            P(bed, "Headboard", PrimitiveType.Cube, new Vector3(0.98f, 0.75f, 0.55f), new Vector3(0.04f, 0.6f, 0.95f), Vector3.zero, m.BedFrame, true);
+            P(bed, "Footboard", PrimitiveType.Cube, new Vector3(-0.98f, 0.65f, 0.55f), new Vector3(0.04f, 0.4f, 0.95f), Vector3.zero, m.BedFrame, true);
+            P(bed, "Rail", PrimitiveType.Cylinder, new Vector3(0.25f, 0.5f, 0.06f), new Vector3(0.025f, 0.45f, 0.025f), new Vector3(0, 0, 90), m.Chrome);
+
+            var patient = B.Child(bed, "Patient", Vector3.zero);
+            P(patient, "Pillow", PrimitiveType.Cube, new Vector3(0.8f, 0.65f, 0.58f), new Vector3(0.3f, 0.09f, 0.55f), new Vector3(0, 0, -8), m.Sheet);
+            var sheet = P(patient, "Sheet", PrimitiveType.Cube, new Vector3(-0.12f, 0.625f, 0.6f), new Vector3(1.5f, 0.05f, 0.64f), Vector3.zero, m.Sheet, true);
+            // Poitrine sous le drap : c'est elle qui respire
+            var chest = B.Child(patient, "Chest", new Vector3(0.18f, 0.6f, 0.6f));
+            P(chest, "Torso", PrimitiveType.Capsule, new Vector3(0, 0.05f, 0), new Vector3(0.2f, 0.36f, 0.42f), new Vector3(0, 0, 90), m.Sheet);
+            P(patient, "Legs", PrimitiveType.Capsule, new Vector3(-0.48f, 0.635f, 0.6f), new Vector3(0.13f, 0.4f, 0.34f), new Vector3(0, 0, 90), m.Sheet);
+            P(patient, "SheetFold", PrimitiveType.Cube, new Vector3(0.5f, 0.7f, 0.6f), new Vector3(0.08f, 0.035f, 0.6f), new Vector3(0, 0, -20), m.PlasticWhite);
+            P(patient, "Feet", PrimitiveType.Capsule, new Vector3(-0.86f, 0.68f, 0.6f), new Vector3(0.08f, 0.16f, 0.1f), new Vector3(90, 0, 0), m.Sheet);
+            // Pas de visage. Juste la forme d'une tête, qui bouge à peine.
+            var headPivot = B.Child(patient, "HeadPivot", new Vector3(0.68f, 0.72f, 0.6f));
+            var head = P(headPivot, "Head", PrimitiveType.Sphere, new Vector3(0.1f, 0.06f, 0f), new Vector3(0.19f, 0.22f, 0.21f), Vector3.zero, m.Skin);
+            P(headPivot, "Hair", PrimitiveType.Sphere, new Vector3(0.14f, 0.08f, 0f), new Vector3(0.2f, 0.21f, 0.225f), Vector3.zero, m.Hair);
+            P(patient, "Shoulder", PrimitiveType.Sphere, new Vector3(0.52f, 0.69f, ArmZ + 0.02f), new Vector3(0.12f, 0.1f, 0.11f), Vector3.zero, m.Skin);
+            var arm = P(patient, "Arm", PrimitiveType.Capsule, new Vector3(0.115f, ArmY, ArmZ), new Vector3(ArmR * 2f, 0.385f, ArmR * 2f), new Vector3(0, 0, 90), m.Skin, true);
+            var handPivot = B.Child(patient, "HandPivot", new Vector3(-0.27f, 0.655f, ArmZ - 0.005f));
+            P(handPivot, "Hand", PrimitiveType.Cube, new Vector3(-0.04f, -0.003f, 0f), new Vector3(0.09f, 0.028f, 0.07f), new Vector3(0, 8, 0), m.Skin);
+            var breathing = patient.gameObject.AddComponent<PatientBreathing>();
+            B.Set(breathing, "chest", chest);
+            B.Set(breathing, "head", headPivot);
+            B.Set(breathing, "hand", handPivot);
+
+            // Desserte à instruments
+            var table = B.Child(root, "InstrumentTable", Vector3.zero);
+            P(table, "Top", PrimitiveType.Cube, new Vector3(-0.62f, 0.74f, -0.02f), new Vector3(0.5f, 0.03f, 0.38f), Vector3.zero, m.Steel, true);
+            P(table, "Leg", PrimitiveType.Cylinder, new Vector3(-0.62f, 0.37f, -0.02f), new Vector3(0.03f, 0.37f, 0.03f), Vector3.zero, m.Chrome);
+            P(table, "Base", PrimitiveType.Cube, new Vector3(-0.62f, 0.03f, -0.02f), new Vector3(0.4f, 0.03f, 0.3f), Vector3.zero, m.Steel);
+            P(table, "Tray", PrimitiveType.Cube, new Vector3(-0.62f, 0.762f, -0.02f), new Vector3(0.38f, 0.012f, 0.28f), Vector3.zero, m.Tray);
+
+            // Lampe d'examen : cercle chaud sur la zone de soin
+            var lamp = B.Child(root, "ExamLight", new Vector3(-0.25f, 1.55f, 0.05f)).gameObject.AddComponent<Light>();
+            lamp.type = LightType.Spot;
+            lamp.transform.rotation = Quaternion.LookRotation(new Vector3(-0.1f, 0.7f, 0.12f) - lamp.transform.position);
+            lamp.spotAngle = 70f;
+            lamp.innerSpotAngle = 35f;
+            lamp.color = B.HeadlightWarm;
+            lamp.intensity = 1.6f;
+            lamp.range = 2.5f;
+            lamp.shadows = LightShadows.Soft;
+
+            return new Bed { Arm = arm.GetComponent<Collider>(), Sheet = sheet.GetComponent<Renderer>(), Head = head.GetComponent<Renderer>() };
+        }
+
+        private static T Station<T>(GameObject root, string careName, Vector3 viewPos, Vector3 lookAt, A a, params Renderer[] highlight) where T : CareStation
+        {
+            var view = B.Child(root.transform, "ViewPoint", viewPos);
+            view.rotation = Quaternion.LookRotation(lookAt - viewPos);
+            var sfx = root.AddComponent<AudioSource>();
+            sfx.playOnAwake = false; sfx.spatialBlend = 0.3f;
+            var st = root.AddComponent<T>();
+            B.Set(st, "careName", careName);
+            B.Set(st, "promptText", careName);
+            B.Set(st, "viewPoint", view);
+            B.Set(st, "sfx", sfx);
+            B.Set(st, "successClip", a.Success);
+            B.Set(st, "failClip", a.Fail);
+            B.Set(st, "pickupClip", a.Pickup);
+            var hl = root.AddComponent<InteractableHighlight>();
+            B.SetArray(hl, "renderers", highlight.Cast<Object>().ToArray());
+            return st;
+        }
+
+        private static AudioSource LoopSource(Transform parent, string name, Vector3 pos, AudioClip clip)
+        {
+            var go = B.Child(parent, name, pos).gameObject;
+            var src = go.AddComponent<AudioSource>();
+            src.clip = clip; src.loop = true; src.playOnAwake = true; src.volume = 0f; src.spatialBlend = 0.4f;
+            return src;
+        }
+
+        // ------------------------------------------------------------------ 1. Constantes
+
+        private static GameObject BuildVitals(Mt m, A a)
+        {
+            var root = new GameObject("Care_Vitals");
+            var bed = BuildBed(root.transform, m);
+
+            var cuff = P(root.transform, "Cuff", PrimitiveType.Cylinder, new Vector3(-0.72f, 0.8f, -0.06f), new Vector3(0.1f, 0.065f, 0.1f), new Vector3(0, 20, 90), m.Cuff, true);
+            P(cuff.transform, "Velcro", PrimitiveType.Cube, new Vector3(0, 0, -0.45f), new Vector3(0.6f, 0.8f, 0.15f), Vector3.zero, m.Rubber);
+            var onArm = B.Child(root.transform, "CuffOnArm", new Vector3(0.33f, ArmY, ArmZ));
+            onArm.localRotation = Quaternion.Euler(0, 0, 90);
+
+            var bulb = P(root.transform, "Bulb", PrimitiveType.Sphere, new Vector3(-0.5f, 0.805f, -0.12f), new Vector3(0.05f, 0.07f, 0.05f), Vector3.zero, m.Rubber, true);
+            var valve = B.Child(root.transform, "Valve", new Vector3(-0.44f, 0.812f, -0.12f));
+            valve.localRotation = Quaternion.Euler(0, 0, -90);
+            P(root.transform, "ValveNeck", PrimitiveType.Cylinder, new Vector3(-0.465f, 0.81f, -0.12f), new Vector3(0.012f, 0.015f, 0.012f), new Vector3(0, 0, 90), m.Chrome);
+            P(valve, "Screw", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.02f, 0.009f, 0.02f), Vector3.zero, m.Chrome);
+            P(valve, "Key", PrimitiveType.Cube, new Vector3(0, 0.01f, 0), new Vector3(0.028f, 0.006f, 0.006f), Vector3.zero, m.Chrome);
+            var valveCol = valve.gameObject.AddComponent<BoxCollider>();
+            valveCol.size = new Vector3(0.032f, 0.026f, 0.032f);
+            P(root.transform, "Hose", PrimitiveType.Cylinder, new Vector3(-0.6f, 0.772f, -0.09f), new Vector3(0.006f, 0.1f, 0.006f), new Vector3(0, 30, 90), m.Rubber);
+
+            // Manomètre face caméra
+            var gaugePos = new Vector3(-0.48f, 0.87f, 0.1f);
+            var gauge = B.Child(root.transform, "Manometer", gaugePos);
+            gauge.rotation = Quaternion.LookRotation(gaugePos - BedView);
+            P(root.transform, "ManometerStand", PrimitiveType.Cylinder, new Vector3(gaugePos.x, 0.8f, gaugePos.z), new Vector3(0.015f, 0.035f, 0.015f), Vector3.zero, m.Chrome);
+            P(gauge, "Rim", PrimitiveType.Cylinder, new Vector3(0, 0, 0.004f), new Vector3(0.14f, 0.006f, 0.14f), new Vector3(90, 0, 0), m.Chrome);
+            P(gauge, "Face", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.125f, 0.004f, 0.125f), new Vector3(90, 0, 0), m.GaugeFace);
+            const float start = 135f, sweep = 270f, max = 300f;
+            for (int p = 0; p <= 300; p += 20)
+            {
+                float ang = start - p / max * sweep;
+                var tick = B.Child(gauge, $"Tick_{p}", new Vector3(0, 0, -0.0025f));
+                tick.localRotation = Quaternion.Euler(0, 0, ang);
+                P(tick, "Mark", PrimitiveType.Cube, new Vector3(0, 0.052f, 0), new Vector3(p % 100 == 0 ? 0.003f : 0.0018f, p % 100 == 0 ? 0.012f : 0.007f, 0.001f), Vector3.zero, m.Rubber);
+            }
+            for (int p = 160; p <= 200; p += 5)
+            {
+                var z = B.Child(gauge, $"Zone_{p}", new Vector3(0, 0, -0.0024f));
+                z.localRotation = Quaternion.Euler(0, 0, start - p / max * sweep);
+                P(z, "Arc", PrimitiveType.Cube, new Vector3(0, 0.042f, 0), new Vector3(0.006f, 0.008f, 0.001f), Vector3.zero, m.Zone);
+            }
+            var needle = B.Child(gauge, "NeedlePivot", new Vector3(0, 0, -0.004f));
+            needle.localRotation = Quaternion.Euler(0, 0, start);
+            P(needle, "Needle", PrimitiveType.Cube, new Vector3(0, 0.022f, 0), new Vector3(0.0025f, 0.05f, 0.001f), Vector3.zero, m.NeedleRed);
+            P(gauge, "Cap", PrimitiveType.Cylinder, new Vector3(0, 0, -0.005f), new Vector3(0.01f, 0.002f, 0.01f), new Vector3(90, 0, 0), m.Rubber);
+            Label(gauge, "Unit", new Vector3(0, -0.025f, -0.003f), Quaternion.identity, "mmHg", 0.08f, new Color(0.2f, 0.2f, 0.2f), new Vector2(0.06f, 0.02f));
+
+            P(root.transform, "Card", PrimitiveType.Cube, new Vector3(-0.74f, 0.771f, 0.08f), new Vector3(0.1f, 0.002f, 0.07f), new Vector3(0, -6, 0), m.Paper);
+            var result = Label(root.transform, "Result", new Vector3(-0.74f, 0.7735f, 0.08f), Quaternion.Euler(90, -6, 0), "", 0.16f, new Color(0.12f, 0.12f, 0.16f), new Vector2(0.1f, 0.06f));
+
+            var hiss = LoopSource(root.transform, "HissLoop", bulb.transform.localPosition, a.Hiss);
+
+            var st = Station<VitalsStation>(root, "Constantes", BedView, BedLook, a, bed.Sheet, cuff.GetComponent<Renderer>());
+            B.Set(st, "cuff", cuff.transform);
+            B.Set(st, "cuffCollider", cuff.GetComponent<Collider>());
+            B.Set(st, "cuffOnArm", onArm);
+            B.Set(st, "bulb", bulb.transform);
+            B.Set(st, "bulbCollider", bulb.GetComponent<Collider>());
+            B.Set(st, "valve", valve);
+            B.Set(st, "valveCollider", valveCol);
+            B.Set(st, "needle", needle);
+            B.Set(st, "resultLabel", result);
+            B.Set(st, "squeezeClip", a.Squeeze);
+            B.Set(st, "velcroClip", a.Velcro);
+            B.Set(st, "heartClip", a.Heart);
+            B.Set(st, "hissLoop", hiss);
+            return B.SavePrefab(root, PrefabDir + "/Care_Vitals.prefab");
+        }
+
+        // ------------------------------------------------------------------ 2. Injection
+
+        private static GameObject BuildInjection(Mt m, A a)
+        {
+            var root = new GameObject("Care_Injection");
+            var bed = BuildBed(root.transform, m);
+
+            P(root.transform, "Vein", PrimitiveType.Cylinder, new Vector3(0.06f, ArmTop - 0.002f, ArmZ), new Vector3(0.0075f, 0.17f, 0.0075f), new Vector3(0, 0, 90), m.Vein);
+            P(root.transform, "VeinBranch", PrimitiveType.Cylinder, new Vector3(-0.1f, ArmTop - 0.004f, ArmZ + 0.012f), new Vector3(0.006f, 0.07f, 0.006f), new Vector3(0, 12, 90), m.Vein);
+            // Veine gonflée par le garrot au pli du coude : la cible, un peu plus visible
+            P(root.transform, "VeinBulge", PrimitiveType.Cylinder, new Vector3(0.09f, ArmTop - 0.001f, ArmZ), new Vector3(0.011f, 0.06f, 0.011f), new Vector3(0, 0, 90), B.Mat("M_VeinBulge", B.Hex("5D6E98"), 0.6f));
+            P(root.transform, "Tourniquet", PrimitiveType.Cylinder, new Vector3(0.34f, ArmY, ArmZ), new Vector3(0.096f, 0.013f, 0.096f), new Vector3(0, 0, 90), m.Tourniquet);
+            var vs = B.Child(root.transform, "VeinTargetStart", new Vector3(0.03f, ArmTop, ArmZ));
+            var ve = B.Child(root.transform, "VeinTargetEnd", new Vector3(0.15f, ArmTop, ArmZ));
+
+            // Seringue : pivot à la pointe, regarde vers +Z
+            var syringe = new GameObject("Syringe").transform;
+            syringe.SetParent(root.transform, false);
+            P(syringe, "Needle", PrimitiveType.Cylinder, new Vector3(0, 0, -0.016f), new Vector3(0.0014f, 0.016f, 0.0014f), new Vector3(90, 0, 0), m.Chrome);
+            P(syringe, "Hub", PrimitiveType.Cylinder, new Vector3(0, 0, -0.036f), new Vector3(0.007f, 0.005f, 0.007f), new Vector3(90, 0, 0), m.Tourniquet);
+            var flash = P(syringe, "Flashback", PrimitiveType.Sphere, new Vector3(0, 0, -0.036f), Vector3.one * 0.006f, Vector3.zero, B.Mat("M_Blood", B.DarkBlood, 0.8f));
+            flash.SetActive(false);
+            P(syringe, "Barrel", PrimitiveType.Cylinder, new Vector3(0, 0, -0.077f), new Vector3(0.016f, 0.036f, 0.016f), new Vector3(90, 0, 0), m.Glass);
+            var liquid = B.Child(syringe, "LiquidPivot", new Vector3(0, 0, -0.043f));
+            P(liquid, "Liquid", PrimitiveType.Cylinder, new Vector3(0, 0, -0.03f), new Vector3(0.013f, 0.03f, 0.013f), new Vector3(90, 0, 0), m.Liquid);
+            P(syringe, "Flange", PrimitiveType.Cube, new Vector3(0, 0, -0.112f), new Vector3(0.034f, 0.006f, 0.003f), Vector3.zero, m.PlasticWhite);
+            var plunger = B.Child(syringe, "Plunger", new Vector3(0, 0, -0.118f));
+            P(plunger, "Seal", PrimitiveType.Cylinder, new Vector3(0, 0, 0.044f), new Vector3(0.014f, 0.003f, 0.014f), new Vector3(90, 0, 0), m.Rubber);
+            P(plunger, "Rod", PrimitiveType.Cube, new Vector3(0, 0, 0.012f), new Vector3(0.005f, 0.005f, 0.064f), Vector3.zero, m.PlasticWhite);
+            P(plunger, "Thumb", PrimitiveType.Cylinder, new Vector3(0, 0, -0.022f), new Vector3(0.018f, 0.002f, 0.018f), new Vector3(90, 0, 0), m.PlasticWhite);
+            var sCol = syringe.gameObject.AddComponent<BoxCollider>();
+            sCol.center = new Vector3(0, 0, -0.07f);
+            sCol.size = new Vector3(0.035f, 0.035f, 0.16f);
+            syringe.SetPositionAndRotation(new Vector3(-0.64f, 0.785f, -0.06f), Quaternion.LookRotation(Vector3.right, Vector3.up));
+
+            var bruise = P(root.transform, "Bruise", PrimitiveType.Cylinder, new Vector3(0, ArmTop, ArmZ), new Vector3(0.024f, 0.0008f, 0.02f), Vector3.zero, m.Bruise);
+            bruise.SetActive(false);
+            var cotton = P(root.transform, "Cotton", PrimitiveType.Sphere, new Vector3(0, ArmTop + 0.01f, ArmZ), new Vector3(0.022f, 0.012f, 0.02f), Vector3.zero, m.Cotton);
+            cotton.SetActive(false);
+            P(root.transform, "Ampoule", PrimitiveType.Capsule, new Vector3(-0.52f, 0.79f, 0.08f), new Vector3(0.014f, 0.02f, 0.014f), Vector3.zero, m.Glass);
+            P(root.transform, "SharpsBox", PrimitiveType.Cube, new Vector3(-0.8f, 0.83f, 0.12f), new Vector3(0.1f, 0.12f, 0.08f), Vector3.zero, B.Mat("M_SharpsYellow", B.Hex("D9B021"), 0.4f));
+
+            var st = Station<InjectionStation>(root, "Injection", BedView, BedLook, a, bed.Sheet);
+            B.Set(st, "syringe", syringe);
+            B.Set(st, "syringeCollider", sCol);
+            B.Set(st, "plunger", plunger);
+            SetV(st, "plungerPushed", plunger.localPosition + new Vector3(0, 0, 0.06f));
+            B.Set(st, "liquid", liquid);
+            B.Set(st, "flashback", flash);
+            B.Set(st, "armCollider", bed.Arm);
+            B.Set(st, "veinStart", vs);
+            B.Set(st, "veinEnd", ve);
+            B.Set(st, "bruise", bruise.transform);
+            B.Set(st, "cotton", cotton);
+            B.Set(st, "insertClip", a.Needle);
+            B.Set(st, "plungerClip", a.Plunger);
+            return B.SavePrefab(root, PrefabDir + "/Care_Injection.prefab");
+        }
+
+        // ------------------------------------------------------------------ 3. Perfusion
+
+        private static GameObject BuildIV(Mt m, A a)
+        {
+            var root = new GameObject("Care_IV");
+            var bed = BuildBed(root.transform, m);
+            var view = new Vector3(-0.3f, 1.42f, -0.82f);
+            var look = new Vector3(-0.3f, 1.06f, 0.14f);
+
+            // Pied à perfusion
+            var pole = B.Child(root.transform, "IVPole", Vector3.zero);
+            P(pole, "Pole", PrimitiveType.Cylinder, new Vector3(-0.5f, 0.76f, 0.12f), new Vector3(0.022f, 0.74f, 0.022f), Vector3.zero, m.Chrome);
+            P(pole, "BaseA", PrimitiveType.Cube, new Vector3(-0.5f, 0.03f, 0.12f), new Vector3(0.5f, 0.03f, 0.04f), new Vector3(0, 45, 0), m.Chrome);
+            P(pole, "BaseB", PrimitiveType.Cube, new Vector3(-0.5f, 0.03f, 0.12f), new Vector3(0.5f, 0.03f, 0.04f), new Vector3(0, -45, 0), m.Chrome);
+            P(pole, "Arm", PrimitiveType.Cylinder, new Vector3(-0.5f, 1.49f, 0.12f), new Vector3(0.01f, 0.07f, 0.01f), new Vector3(0, 0, 90), m.Chrome);
+            P(pole, "Hook", PrimitiveType.Cube, new Vector3(-0.5f, 1.475f, 0.12f), new Vector3(0.006f, 0.03f, 0.006f), Vector3.zero, m.Chrome);
+            var hook = B.Child(root.transform, "BagHook", new Vector3(-0.5f, 1.46f, 0.12f));
+
+            // Poche (pivot en haut)
+            var bag = new GameObject("IVBag").transform;
+            bag.SetParent(root.transform, false);
+            P(bag, "Body", PrimitiveType.Cube, new Vector3(0, -0.085f, 0), new Vector3(0.1f, 0.16f, 0.025f), Vector3.zero, m.Bag);
+            P(bag, "Fluid", PrimitiveType.Cube, new Vector3(0, -0.1f, 0), new Vector3(0.085f, 0.12f, 0.016f), Vector3.zero, m.Liquid);
+            P(bag, "Tab", PrimitiveType.Cube, new Vector3(0, -0.003f, 0), new Vector3(0.03f, 0.012f, 0.004f), Vector3.zero, m.PlasticWhite);
+            Label(bag, "Label", new Vector3(0, -0.07f, -0.0135f), Quaternion.identity, "NaCl 0,9 %\n500 mL", 0.09f, new Color(0.1f, 0.25f, 0.5f), new Vector2(0.08f, 0.04f));
+            P(bag, "Port", PrimitiveType.Cylinder, new Vector3(0, -0.172f, 0), new Vector3(0.01f, 0.008f, 0.01f), Vector3.zero, m.PlasticWhite);
+            P(bag, "Chamber", PrimitiveType.Cylinder, new Vector3(0, -0.2f, 0), new Vector3(0.022f, 0.022f, 0.022f), Vector3.zero, m.Glass);
+            P(bag, "ChamberFluid", PrimitiveType.Cylinder, new Vector3(0, -0.215f, 0), new Vector3(0.018f, 0.006f, 0.018f), Vector3.zero, m.Liquid);
+            var dropFrom = B.Child(bag, "DropFrom", new Vector3(0, -0.182f, 0));
+            var dropTo = B.Child(bag, "DropTo", new Vector3(0, -0.21f, 0));
+            var bagCol = bag.gameObject.AddComponent<BoxCollider>();
+            bagCol.center = new Vector3(0, -0.1f, 0);
+            bagCol.size = new Vector3(0.11f, 0.22f, 0.04f);
+
+            // Tubulure calculée en position accrochée
+            Vector3 chamberBottom = hook.position + new Vector3(0, -0.222f, 0);
+            Vector3 site = new Vector3(-0.17f, ArmTop + 0.006f, ArmZ);
+            Vector3 dir = site - chamberBottom;
+            var tubing = B.Child(bag, "Tubing", new Vector3(0, -0.222f, 0));
+            tubing.localRotation = Quaternion.FromToRotation(Vector3.down, dir.normalized);
+            P(tubing, "Line", PrimitiveType.Cylinder, new Vector3(0, -dir.magnitude * 0.5f, 0), new Vector3(0.005f, dir.magnitude * 0.5f, 0.005f), Vector3.zero, m.Tube);
+            var clamp = B.Child(tubing, "RollerClamp", new Vector3(0, -0.17f, 0));
+            clamp.rotation = Quaternion.LookRotation(view - (hook.position + Vector3.down * 0.38f)) * Quaternion.Euler(0, 180, 0);
+            P(clamp, "Body", PrimitiveType.Cube, Vector3.zero, new Vector3(0.024f, 0.055f, 0.016f), Vector3.zero, m.PlasticWhite);
+            var wheel = B.Child(clamp, "Wheel", new Vector3(0, 0.005f, -0.01f));
+            P(wheel, "Disc", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.02f, 0.004f, 0.02f), new Vector3(0, 0, 90), m.Tourniquet);
+            P(wheel, "Notch", PrimitiveType.Cube, new Vector3(0, 0.009f, 0), new Vector3(0.009f, 0.003f, 0.003f), Vector3.zero, m.PlasticWhite);
+            var clampCol = clamp.gameObject.AddComponent<BoxCollider>();
+            clampCol.size = new Vector3(0.05f, 0.08f, 0.04f);
+            P(root.transform, "IVSiteTape", PrimitiveType.Cube, site + new Vector3(0, -0.002f, 0), new Vector3(0.035f, 0.004f, 0.03f), Vector3.zero, m.PlasticWhite);
+
+            bag.SetPositionAndRotation(new Vector3(-0.66f, 0.785f, 0.1f), Quaternion.Euler(90, 0, 0));
+
+            var drop = P(root.transform, "Drop", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.006f, Vector3.zero, m.Liquid);
+            drop.SetActive(false);
+
+            // Afficheur de débit sur le pied
+            var dispPos = new Vector3(-0.5f, 1.02f, 0.08f);
+            var disp = B.Child(root.transform, "FlowDisplay", dispPos);
+            disp.rotation = Quaternion.LookRotation(dispPos - view);
+            P(disp, "Box", PrimitiveType.Cube, new Vector3(0, 0, 0.02f), new Vector3(0.13f, 0.1f, 0.04f), Vector3.zero, m.Display);
+            P(disp, "Screen", PrimitiveType.Cube, new Vector3(0, 0.005f, -0.0005f), new Vector3(0.115f, 0.075f, 0.001f), Vector3.zero, B.Mat("M_PumpScreen", B.Hex("07100C"), 0.9f, 0f, B.Hex("0A2014")));
+            var display = Label(disp, "Readout", new Vector3(0, 0.005f, -0.0015f), Quaternion.identity, "", 0.42f, new Color(0.94f, 0.9f, 0.78f), new Vector2(0.11f, 0.075f));
+
+            P(root.transform, "Card", PrimitiveType.Cube, new Vector3(-0.74f, 0.771f, -0.1f), new Vector3(0.11f, 0.002f, 0.07f), new Vector3(0, 8, 0), m.Paper);
+            Label(root.transform, "Prescription", new Vector3(-0.74f, 0.7735f, -0.1f), Quaternion.Euler(90, 8, 0),
+                "<b>PRESCRIPTION</b>\nNaCl 0,9 %\n<b>30 gouttes/min</b>", 0.1f, new Color(0.12f, 0.12f, 0.16f), new Vector2(0.1f, 0.06f));
+
+            var st = Station<IVStation>(root, "Perfusion", view, look, a, bed.Sheet, bag.GetComponentInChildren<Renderer>());
+            B.Set(st, "bag", bag);
+            B.Set(st, "bagCollider", bagCol);
+            B.Set(st, "bagHook", hook);
+            B.Set(st, "tubing", tubing.gameObject);
+            B.Set(st, "roller", wheel);
+            B.Set(st, "rollerCollider", clampCol);
+            B.Set(st, "drop", drop.transform);
+            B.Set(st, "dropFrom", dropFrom);
+            B.Set(st, "dropTo", dropTo);
+            B.Set(st, "display", display);
+            B.Set(st, "hangClip", a.Crinkle);
+            B.Set(st, "dripClip", a.Drip);
+            B.Set(st, "tickClip", a.Tick);
+            return B.SavePrefab(root, PrefabDir + "/Care_IV.prefab");
+        }
+
+        // ------------------------------------------------------------------ 4. Pansement
+
+        private static GameObject BuildDressing(Mt m, A a)
+        {
+            var root = new GameObject("Care_Dressing");
+            var bed = BuildBed(root.transform, m);
+
+            var woundPos = new Vector3(-0.1f, ArmTop - 0.0005f, ArmZ);
+            var wound = P(root.transform, "Wound", PrimitiveType.Cylinder, woundPos, new Vector3(0.055f, 0.0015f, 0.034f), Vector3.zero, m.Wound);
+            var woundCol = wound.AddComponent<BoxCollider>();
+            woundCol.size = new Vector3(1.3f, 14f, 1.5f);
+            P(root.transform, "Graze", PrimitiveType.Cylinder, woundPos + new Vector3(0.02f, -0.0005f, 0.004f), new Vector3(0.09f, 0.0012f, 0.05f), Vector3.zero, B.Mat("M_Graze", B.Hex("9A5A4A"), 0.4f));
+
+            // Compresse sur pince : pivot au contact, +Z vers la peau
+            var swab = new GameObject("Swab").transform;
+            swab.SetParent(root.transform, false);
+            P(swab, "Pad", PrimitiveType.Cube, new Vector3(0, 0, 0.004f), new Vector3(0.03f, 0.03f, 0.01f), Vector3.zero, B.Mat("M_SwabSoaked", B.Hex("B0703A"), 0.5f));
+            P(swab, "Forceps", PrimitiveType.Cylinder, new Vector3(0, 0, -0.05f), new Vector3(0.006f, 0.045f, 0.006f), new Vector3(90, 0, 0), m.Chrome);
+            P(swab, "Ring", PrimitiveType.Cylinder, new Vector3(0, 0, -0.1f), new Vector3(0.02f, 0.003f, 0.02f), Vector3.zero, m.Chrome);
+            var swabCol = swab.gameObject.AddComponent<BoxCollider>();
+            swabCol.center = new Vector3(0, 0, -0.04f);
+            swabCol.size = new Vector3(0.04f, 0.04f, 0.11f);
+            swab.SetPositionAndRotation(new Vector3(-0.7f, 0.79f, -0.08f), Quaternion.Euler(90, 0, 0) * Quaternion.Euler(0, 0, 30));
+
+            P(root.transform, "Betadine", PrimitiveType.Cylinder, new Vector3(-0.5f, 0.82f, 0.08f), new Vector3(0.04f, 0.05f, 0.04f), Vector3.zero, m.Betadine);
+            P(root.transform, "BetadineCap", PrimitiveType.Cylinder, new Vector3(-0.5f, 0.875f, 0.08f), new Vector3(0.022f, 0.008f, 0.022f), Vector3.zero, m.PlasticWhite);
+
+            // Pansement plissé : 5 bandes qui s'aplatissent
+            var bandage = new GameObject("Bandage").transform;
+            bandage.SetParent(root.transform, false);
+            var creases = new List<Transform>();
+            for (int i = 0; i < 5; i++)
+            {
+                var c = B.Child(bandage, $"Crease_{i}", new Vector3(-0.04f + i * 0.02f, 0.002f, 0));
+                P(c, "Strip", PrimitiveType.Cube, Vector3.zero, new Vector3(0.0205f, 0.003f, 0.045f), Vector3.zero, m.Bandage);
+                if (i >= 1 && i <= 3) P(c, "Gauze", PrimitiveType.Cube, new Vector3(0, -0.0012f, 0), new Vector3(0.0205f, 0.002f, 0.028f), Vector3.zero, m.Cotton);
+                creases.Add(c);
+            }
+            var bandCol = bandage.gameObject.AddComponent<BoxCollider>();
+            bandCol.size = new Vector3(0.11f, 0.016f, 0.055f);
+            bandage.SetPositionAndRotation(new Vector3(-0.58f, 0.772f, 0.06f), Quaternion.Euler(0, -12, 0));
+            var target = B.Child(root.transform, "BandageTarget", woundPos + new Vector3(0, 0.003f, 0));
+
+            var foam = BuildFoam(root.transform);
+            var rub = LoopSource(root.transform, "RubLoop", woundPos, a.Rub);
+
+            var st = Station<DressingStation>(root, "Pansement", BedView, BedLook, a, bed.Sheet);
+            B.Set(st, "woundCollider", woundCol);
+            B.Set(st, "woundRenderer", wound.GetComponent<Renderer>());
+            B.Set(st, "swab", swab);
+            B.Set(st, "swabCollider", swabCol);
+            B.Set(st, "foam", foam);
+            B.Set(st, "rubLoop", rub);
+            B.Set(st, "bandage", bandage);
+            B.Set(st, "bandageCollider", bandCol);
+            B.Set(st, "bandageTarget", target);
+            B.SetArray(st, "creases", creases.Cast<Object>().ToArray());
+            B.Set(st, "ripClip", a.Rip);
+            B.Set(st, "pressClip", a.Press);
+            return B.SavePrefab(root, PrefabDir + "/Care_Dressing.prefab");
+        }
+
+        private static ParticleSystem BuildFoam(Transform parent)
+        {
+            var go = B.Child(parent, "Foam", Vector3.zero).gameObject;
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.playOnAwake = false;
+            main.loop = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.6f, 1.3f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.005f, 0.03f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.004f, 0.011f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(1f, 0.97f, 0.9f, 0.9f), new Color(0.95f, 0.85f, 0.7f, 0.7f));
+            main.gravityModifier = 0.02f;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.maxParticles = 300;
+            var em = ps.emission;
+            em.rateOverTime = 0f;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Sphere;
+            shape.radius = 0.012f;
+            var sol = ps.sizeOverLifetime;
+            sol.enabled = true;
+            sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(new Keyframe(0, 0.6f), new Keyframe(0.2f, 1f), new Keyframe(1, 0f)));
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>("Packages/com.unity.render-pipelines.universal/Runtime/Materials/ParticlesUnlit.mat");
+            return ps;
+        }
+
+        // ------------------------------------------------------------------ 5. Médicaments
+
+        private static GameObject BuildPills(Mt m, A a)
+        {
+            var root = new GameObject("Care_Pills");
+            var view = new Vector3(-0.04f, 1.08f, -0.24f);
+            var look = new Vector3(-0.04f, 0.75f, 0.1f);
+
+            var desk = B.Child(root.transform, "Desk", Vector3.zero);
+            var top = P(desk, "Top", PrimitiveType.Cube, new Vector3(0, 0.73f, 0.12f), new Vector3(1.2f, 0.04f, 0.6f), Vector3.zero, m.Wood, true);
+            foreach (var c in new[] { new Vector2(-0.56f, -0.14f), new Vector2(0.56f, -0.14f), new Vector2(-0.56f, 0.38f), new Vector2(0.56f, 0.38f) })
+                P(desk, "Leg", PrimitiveType.Cube, new Vector3(c.x, 0.355f, c.y), new Vector3(0.04f, 0.71f, 0.04f), Vector3.zero, m.Wood);
+            P(desk, "Back", PrimitiveType.Cube, new Vector3(0, 1.0f, 0.43f), new Vector3(1.2f, 0.5f, 0.02f), Vector3.zero, m.Wood, true);
+            P(desk, "Shelf", PrimitiveType.Cube, new Vector3(0, 1.1f, 0.36f), new Vector3(1.2f, 0.02f, 0.14f), Vector3.zero, m.Wood);
+            for (int i = 0; i < 6; i++)
+                P(desk, $"Box_{i}", PrimitiveType.Cube, new Vector3(-0.45f + i * 0.17f, 1.16f, 0.36f), new Vector3(0.12f, 0.1f, 0.08f), Vector3.zero, i % 2 == 0 ? m.PlasticWhite : m.Organizer);
+
+            // Pilulier
+            var org = B.Child(root.transform, "PillOrganizer", Vector3.zero);
+            P(org, "Base", PrimitiveType.Cube, new Vector3(0.2f, 0.756f, 0.12f), new Vector3(0.32f, 0.012f, 0.11f), Vector3.zero, m.Organizer);
+            for (int i = 0; i <= 3; i++)
+                P(org, $"Wall_{i}", PrimitiveType.Cube, new Vector3(0.04f + i * 0.106f, 0.772f, 0.12f), new Vector3(0.004f, 0.022f, 0.11f), Vector3.zero, m.Organizer);
+            P(org, "Front", PrimitiveType.Cube, new Vector3(0.2f, 0.772f, 0.066f), new Vector3(0.32f, 0.022f, 0.004f), Vector3.zero, m.Organizer);
+            P(org, "Back", PrimitiveType.Cube, new Vector3(0.2f, 0.772f, 0.174f), new Vector3(0.32f, 0.022f, 0.004f), Vector3.zero, m.Organizer);
+            string[] names = { "MATIN", "MIDI", "SOIR" };
+            var comps = new List<Collider>();
+            var anchors = new List<Transform>();
+            for (int i = 0; i < 3; i++)
+            {
+                float x = 0.093f + i * 0.106f;
+                var cGo = B.Child(org, $"Compartment_{names[i]}", new Vector3(x, 0.775f, 0.12f));
+                var bc = cGo.gameObject.AddComponent<BoxCollider>();
+                bc.size = new Vector3(0.1f, 0.03f, 0.1f);
+                comps.Add(bc);
+                anchors.Add(B.Child(org, $"Anchor_{names[i]}", new Vector3(x, 0.768f, 0.12f)));
+                Label(org, $"Label_{names[i]}", new Vector3(x, 0.7515f, 0.05f), Quaternion.Euler(90, 0, 0), "<b>" + names[i] + "</b>", 0.2f, B.DirtyWhite, new Vector2(0.1f, 0.025f));
+            }
+
+            // Coupelles de comprimés : 0 blanc, 1 rouge, 2 jaune
+            var pills = new List<Pill>();
+            Material[] pm = { m.PillWhite, m.PillRed, m.PillYellow };
+            for (int k = 0; k < 3; k++)
+            {
+                var dishPos = new Vector3(-0.38f + k * 0.14f, 0.756f, 0.14f);
+                P(root.transform, $"Dish_{k}", PrimitiveType.Cylinder, dishPos, new Vector3(0.1f, 0.006f, 0.1f), Vector3.zero, m.PlasticWhite);
+                for (int i = 0; i < 4; i++)
+                {
+                    var off = new Vector3((i % 2 == 0 ? -1 : 1) * 0.017f, 0.009f, (i < 2 ? -1 : 1) * 0.016f);
+                    GameObject g;
+                    if (k == 0) g = P(root.transform, $"Pill_White_{i}", PrimitiveType.Cylinder, dishPos + off, new Vector3(0.016f, 0.003f, 0.016f), Vector3.zero, pm[k]);
+                    else if (k == 1) g = P(root.transform, $"Pill_Red_{i}", PrimitiveType.Capsule, dishPos + off, new Vector3(0.009f, 0.011f, 0.009f), new Vector3(0, 30 * i, 90), pm[k]);
+                    else g = P(root.transform, $"Pill_Yellow_{i}", PrimitiveType.Sphere, dishPos + off, Vector3.one * 0.011f, Vector3.zero, pm[k]);
+                    var col = g.AddComponent<BoxCollider>();
+                    Vector3 s = g.transform.localScale;
+                    col.size = new Vector3(0.026f / s.x, 0.026f / s.y, 0.026f / s.z);
+                    var pill = g.AddComponent<Pill>();
+                    var so = new SerializedObject(pill);
+                    so.FindProperty("kind").intValue = k;
+                    so.ApplyModifiedPropertiesWithoutUndo();
+                    pills.Add(pill);
+                }
+            }
+
+            P(root.transform, "Prescription", PrimitiveType.Cube, new Vector3(-0.24f, 0.752f, -0.02f), new Vector3(0.26f, 0.002f, 0.14f), new Vector3(0, 4, 0), m.Paper);
+            Label(root.transform, "PrescriptionText", new Vector3(-0.24f, 0.7535f, -0.02f), Quaternion.Euler(90, 4, 0),
+                "<b>ORDONNANCE</b> — lit 7\nMatin : 1 blanc + 1 rouge\nMidi : 1 jaune\nSoir : 2 blancs",
+                0.17f, new Color(0.12f, 0.12f, 0.16f), new Vector2(0.25f, 0.13f));
+
+            var lampGo = B.Child(root.transform, "DeskLamp", new Vector3(-0.45f, 1.0f, 0.3f));
+            P(lampGo, "Shade", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.12f, 0.04f, 0.12f), new Vector3(20, 0, 0), m.Dark);
+            P(root.transform, "LampPole", PrimitiveType.Cylinder, new Vector3(-0.45f, 0.86f, 0.32f), new Vector3(0.015f, 0.12f, 0.015f), Vector3.zero, m.Chrome);
+            var light = B.Child(lampGo, "Light", new Vector3(0, -0.05f, 0)).gameObject.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = B.HeadlightWarm;
+            light.intensity = 0.7f;
+            light.range = 1.6f;
+            light.shadows = LightShadows.Soft;
+
+            var st = Station<PillStation>(root, "Médicaments", view, look, a, top.GetComponent<Renderer>());
+            B.SetArray(st, "pills", pills.Cast<Object>().ToArray());
+            B.SetArray(st, "compartments", comps.Cast<Object>().ToArray());
+            B.SetArray(st, "compartmentAnchors", anchors.Cast<Object>().ToArray());
+            B.Set(st, "clinkClip", a.Clink);
+            B.Set(st, "rattleClip", a.Rattle);
+            return B.SavePrefab(root, PrefabDir + "/Care_Pills.prefab");
+        }
+
+        // ------------------------------------------------------------------ Scène CareTest
+
+        private static void BuildScene(GameObject[] stations, GameObject hudPrefab, Mt m, A a)
+        {
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            RenderSettings.skybox = null;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.05f, 0.06f, 0.065f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = B.NightTeal;
+            RenderSettings.fogDensity = 0.045f;
+
+            var env = new GameObject("--- ENVIRONNEMENT ---").transform;
+            var lighting = new GameObject("--- LUMIÈRES ---").transform;
+            var gameplay = new GameObject("--- GAMEPLAY ---").transform;
+
+            var volumeGo = new GameObject("Global Volume");
+            volumeGo.transform.SetParent(lighting);
+            var volume = volumeGo.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.sharedProfile = B.BuildVolumeProfile();
+
+            // Salle commune de la clinique
+            B.Box(env, "Floor", new Vector3(0, -0.1f, 0), new Vector3(10.4f, 0.2f, 10.4f), m.Floor, true);
+            B.Box(env, "Ceiling", new Vector3(0, 3.1f, 0), new Vector3(10.4f, 0.2f, 10.4f), m.Ceiling, true);
+            B.Box(env, "Wall_N", new Vector3(0, 1.5f, 5.1f), new Vector3(10.4f, 3f, 0.2f), m.Wall, true);
+            B.Box(env, "Wall_S", new Vector3(0, 1.5f, -5.1f), new Vector3(10.4f, 3f, 0.2f), m.Wall, true);
+            B.Box(env, "Wall_E", new Vector3(5.1f, 1.5f, 0), new Vector3(0.2f, 3f, 10.4f), m.Wall, true);
+            B.Box(env, "Wall_W", new Vector3(-5.1f, 1.5f, 0), new Vector3(0.2f, 3f, 10.4f), m.Wall, true);
+            foreach (var z in new[] { 4.99f, -4.99f })
+                B.Box(env, "Wainscot", new Vector3(0, 0.45f, z), new Vector3(10f, 0.9f, 0.02f), m.Curtain, false);
+            // Rideaux entre les lits
+            foreach (var x in new[] { -1f, 2f })
+                B.Box(env, "Curtain", new Vector3(x, 1.25f, 3.6f), new Vector3(0.03f, 2.2f, 2.4f), m.Curtain, true);
+            B.Box(env, "Curtain", new Vector3(0f, 1.25f, -3.6f), new Vector3(0.03f, 2.2f, 2.4f), m.Curtain, true);
+
+            var neonPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/World/NeonTube.prefab");
+            var neons = new List<GameObject>();
+            foreach (var p in new[] { new Vector3(-2.5f, 2.97f, 2.5f), new Vector3(2f, 2.97f, 2.5f), new Vector3(-2.5f, 2.97f, -2.5f), new Vector3(2.5f, 2.97f, -2.5f), new Vector3(0f, 2.97f, 0f) })
+            {
+                var n = (GameObject)PrefabUtility.InstantiatePrefab(neonPrefab, scene);
+                n.transform.SetParent(lighting);
+                n.transform.position = p;
+                neons.Add(n);
+            }
+            var dyingSo = new SerializedObject(neons[2].GetComponent<NeonLight>());
+            var flick = dyingSo.FindProperty("flickerAmount");
+            if (flick != null) { flick.floatValue = 0.55f; dyingSo.ApplyModifiedPropertiesWithoutUndo(); }
+
+            // HUD + postes
+            var hud = (GameObject)PrefabUtility.InstantiatePrefab(hudPrefab, scene);
+            hud.transform.SetParent(gameplay);
+            var hudComp = hud.GetComponent<CareHUD>();
+
+            var placements = new[]
+            {
+                (new Vector3(-2.5f, 0, 2.6f), 0f),
+                (new Vector3(0.5f, 0, 2.6f), 0f),
+                (new Vector3(3.5f, 0, 2.6f), 0f),
+                (new Vector3(-2.5f, 0, -2.6f), 180f),
+                (new Vector3(2.5f, 0, -3.2f), 180f),
+            };
+            var stationComps = new List<CareStation>();
+            for (int i = 0; i < stations.Length; i++)
+            {
+                var s = (GameObject)PrefabUtility.InstantiatePrefab(stations[i], scene);
+                s.transform.SetParent(gameplay);
+                s.transform.SetPositionAndRotation(placements[i].Item1, Quaternion.Euler(0, placements[i].Item2, 0));
+                var comp = s.GetComponent<CareStation>();
+                B.Set(comp, "hud", hudComp);
+                stationComps.Add(comp);
+            }
+
+            var trackerGo = new GameObject("ShiftTracker");
+            trackerGo.transform.SetParent(gameplay);
+            var tracker = trackerGo.AddComponent<ShiftTracker>();
+            B.SetArray(tracker, "stations", stationComps.Cast<Object>().ToArray());
+            B.Set(tracker, "hud", hudComp);
+
+            var playerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/Player/Player.prefab");
+            var player = (GameObject)PrefabUtility.InstantiatePrefab(playerPrefab, scene);
+            player.transform.SetParent(gameplay);
+            player.transform.SetPositionAndRotation(new Vector3(0f, 0f, -0.3f), Quaternion.identity);
+
+            // Ambiance
+            var amb = new GameObject("Ambience_RoomTone");
+            amb.transform.SetParent(gameplay);
+            var ambSrc = amb.AddComponent<AudioSource>();
+            ambSrc.clip = a.RoomTone; ambSrc.loop = true; ambSrc.playOnAwake = true; ambSrc.volume = 0.3f; ambSrc.spatialBlend = 0f;
+            var mon = new GameObject("HeartMonitor");
+            mon.transform.SetParent(gameplay);
+            mon.transform.position = new Vector3(-1.4f, 1.2f, 3.4f);
+            var monSrc = mon.AddComponent<AudioSource>();
+            monSrc.clip = a.Monitor; monSrc.loop = true; monSrc.playOnAwake = true; monSrc.volume = 0.35f;
+            monSrc.spatialBlend = 1f; monSrc.minDistance = 1f; monSrc.maxDistance = 12f;
+            P(mon.transform, "Screen", PrimitiveType.Cube, Vector3.zero, new Vector3(0.3f, 0.22f, 0.1f), Vector3.zero, m.Display);
+            P(mon.transform, "Glow", PrimitiveType.Cube, new Vector3(0, 0, -0.051f), new Vector3(0.26f, 0.17f, 0.002f), Vector3.zero,
+                B.Mat("M_MonitorGlow", B.Hex("0A1A12"), 0.9f, 0f, B.Hex("2E8A4A") * 0.8f));
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
+            scenes.Add(new EditorBuildSettingsScene(ScenePath, true));
+            EditorBuildSettings.scenes = scenes.ToArray();
+        }
+
+        // ------------------------------------------------------------------ Helpers
+
+        /// <summary>Primitive positionnée dans l'espace de son parent ; collider retiré sauf si demandé.</summary>
+        private static GameObject P(Transform parent, string name, PrimitiveType type, Vector3 pos, Vector3 scale, Vector3 euler, Material mat, bool collider = false)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(euler);
+            go.transform.localScale = scale;
+            go.GetComponent<MeshRenderer>().sharedMaterial = mat;
+            if (!collider) Object.DestroyImmediate(go.GetComponent<Collider>());
+            return go;
+        }
+
+        /// <summary>Texte 3D (TextMeshPro). Lisible depuis son côté -Z.</summary>
+        private static TextMeshPro Label(Transform parent, string name, Vector3 pos, Quaternion rot, string text, float size, Color c, Vector2 box)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot;
+            var t = go.AddComponent<TextMeshPro>();
+            ((RectTransform)go.transform).sizeDelta = box;
+            t.text = text;
+            t.fontSize = size;
+            t.color = c;
+            t.alignment = TextAlignmentOptions.Center;
+            return t;
+        }
+
+        private static void SetV(Object target, string field, Vector3 v)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(field).vector3Value = v;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+    }
+}
