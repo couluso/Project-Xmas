@@ -341,6 +341,9 @@ namespace Mowtow.EditorTools
             B.Set(rider, "engine", engine);
             B.Set(rider, "riderRig", rig.gameObject);
             B.Set(rider, "dismountPoint", dismount);
+            B.SetArray(rider, "riderArms", root.GetComponentsInChildren<Transform>(true)
+                .Where(t => t.name.StartsWith("Glove_") || t.name.StartsWith("Forearm_"))
+                .Select(t => (Object)t.gameObject).ToArray());
 
             var mount = root.AddComponent<BikeMountInteractable>();
             B.Set(mount, "rider", rider);

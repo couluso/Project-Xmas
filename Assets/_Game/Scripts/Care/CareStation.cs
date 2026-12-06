@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using Mowtow.Feel;
 using Mowtow.Interaction;
 using Mowtow.Player;
@@ -40,7 +41,7 @@ namespace Mowtow.Care
         public string CareName => careName;
         public bool IsDone { get; private set; }
 
-        /// <summary>Nombre de soins en cours (le calepin ne s'ouvre pas pendant un geste).</summary>
+        /// <summary>Nombre de soins en cours (le téléphone ne se sort pas pendant un geste).</summary>
         public static int ActiveSessions { get; private set; }
         public bool InSession { get; private set; }
 
@@ -50,7 +51,16 @@ namespace Mowtow.Care
         protected bool Clicked => M != null && M.leftButton.wasPressedThisFrame;
         protected bool Held => M != null && M.leftButton.isPressed;
         protected bool Released => M != null && M.leftButton.wasReleasedThisFrame;
-        protected float Scroll => M != null ? Mathf.Clamp(M.scroll.ReadValue().y / 120f, -3f, 3f) : 0f;
+        // Crans de molette : selon la plateforme, un cran vaut ±120 ou ±1 (Input System récent)
+        protected float Scroll
+        {
+            get
+            {
+                float y = M != null ? M.scroll.ReadValue().y : 0f;
+                if (Mathf.Approximately(y, 0f)) return 0f;
+                return Mathf.Clamp(Mathf.Abs(y) >= 60f ? y / 120f : Mathf.Sign(y) * Mathf.Max(1f, Mathf.Round(Mathf.Abs(y))), -3f, 3f);
+            }
+        }
         protected Vector2 MouseDelta => M != null ? M.delta.ReadValue() : Vector2.zero;
 
         private PlayerInteractor interactor;
@@ -76,6 +86,17 @@ namespace Mowtow.Care
         public override bool CanInteract(PlayerInteractor who) =>
             !OwnStart ? patient.CanInteract(who)
                       : !IsDone && !InSession && (patient == null || patient.Next == this) && base.CanInteract(who);
+
+        public override string Hint(PlayerInteractor who)
+        {
+            if (!OwnStart) return patient.Hint(who);
+            if (patient == null || InSession) return null;
+            if (IsDone) return $"{careName} : fait";
+            if (!patient.Present) return null;
+            if (!patient.Selected.Contains(this)) return $"Pas de {careName.ToLowerInvariant()} pour {patient.Label}";
+            if (patient.Next != this && patient.NextCareName != null) return $"{careName} : après {patient.NextCareName.ToLowerInvariant()}";
+            return null;
+        }
 
         // Regarder n'importe quel objet du lit lance le soin suivant de la patiente (sauf un poste à part, comme le bureau)
         protected override void OnInteract(PlayerInteractor who)
@@ -187,7 +208,18 @@ namespace Mowtow.Care
         {
             if (M == null) return Vector2.zero;
             Vector2 p = M.position.ReadValue();
-            return new Vector2(p.x / Screen.width * 2f - 1f, p.y / Screen.height * 2f - 1f);
+            // Borné : un curseur hors de la fenêtre ne doit pas faire pivoter la vue
+            return Vector2.ClampMagnitude(new Vector2(p.x / Screen.width * 2f - 1f, p.y / Screen.height * 2f - 1f), 1.2f);
+        }
+
+        /// <summary>Change de point de vue pendant le soin : la caméra glisse jusqu'au nouveau repère.</summary>
+        protected void MoveView(Transform view)
+        {
+            viewPoint = view;
+            if (!InSession || camT == null) return;
+            fromPos = camT.position;
+            fromRot = camT.rotation;
+            blend = 0f;
         }
 
         /// <summary>Quitte le poste (le soin reprendra de zéro).</summary>
@@ -203,13 +235,27 @@ namespace Mowtow.Care
 
         // ------------------------------------------------------------------ Aides pour les soins
 
-        /// <summary>Rayon souris → monde (ignore les triggers).</summary>
+        private readonly RaycastHit[] rayHits = new RaycastHit[16];
+
+        /// <summary>
+        /// Rayon souris → monde (ignore les triggers et le corps de la joueuse : quand la caméra se retourne,
+        /// vers le tableau blanc par exemple, sa capsule reste entre la caméra et l'objet visé).
+        /// </summary>
         protected bool MouseRay(out RaycastHit hit)
         {
             hit = default;
             if (Cam == null || M == null) return false;
             Ray ray = Cam.ScreenPointToRay(M.position.ReadValue());
-            return Physics.Raycast(ray, out hit, 6f, mouseMask, QueryTriggerInteraction.Ignore);
+            int n = Physics.RaycastNonAlloc(ray, rayHits, 6f, mouseMask, QueryTriggerInteraction.Ignore);
+            float best = float.PositiveInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                var h = rayHits[i];
+                if (h.distance >= best || h.collider is CharacterController || h.collider.GetComponentInParent<FirstPersonController>() != null) continue;
+                best = h.distance;
+                hit = h;
+            }
+            return best < float.PositiveInfinity;
         }
 
         protected bool MouseOver(Collider c) => c != null && MouseRay(out RaycastHit h) && h.collider == c;
@@ -308,6 +354,9 @@ namespace Mowtow.Care
             if (hud != null) hud.Fail(message);
         }
 
+        /// <summary>Mot du tampon de réussite (par défaut "SOIN VALIDÉ").</summary>
+        protected virtual string SuccessWord => null;
+
         /// <summary>Soin réussi : flash, tampon, puis retour au joueur.</summary>
         protected void Complete()
         {
@@ -318,7 +367,7 @@ namespace Mowtow.Care
             Play(successClip, 0.9f, 1f, 0f);
             CameraShaker.ShakeAll(0.08f);
             if (Fov != null) Fov.Punch(-12f);
-            if (hud != null) hud.Success();
+            if (hud != null) hud.Success(SuccessWord);
             Completed?.Invoke(this);
             StartCoroutine(LeaveAfter(1.6f));
         }

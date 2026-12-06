@@ -47,7 +47,7 @@ namespace Mowtow.Care
 
         private readonly List<Entry> selected = new List<Entry>();
         private int index;
-        private bool drawn;
+        private bool drawn, wounded;
 
         public string Label { get => patientLabel; set => patientLabel = value; }
         public bool Present { get; private set; } = true;
@@ -68,6 +68,12 @@ namespace Mowtow.Care
         // Un soin « au poste » (bureau) se lance depuis le poste : la patiente affiche juste la consigne
         public override bool CanInteract(PlayerInteractor who) => Present && Next != null && !Next.StartsAtStation && !AnyInSession && base.CanInteract(who);
 
+        // Le soin suivant se fait à la table de la chambre : on le rappelle quand on regarde la patiente
+        public override string Hint(PlayerInteractor who) =>
+            Present && Next != null && Next.StartsAtStation && !AnyInSession
+                ? $"{patientLabel} : {Next.CareName.ToLowerInvariant()} à préparer à la table de la chambre"
+                : null;
+
         protected override void OnInteract(PlayerInteractor who)
         {
             if (Next != null) Next.Begin(who);
@@ -76,6 +82,30 @@ namespace Mowtow.Care
         private void Awake() => EnsureDrawn();
 
         /// <summary>Tire les soins (une seule fois, au plus tard au premier besoin).</summary>
+        /// <summary>
+        /// Variante d'apparence tirée pour la nuit : les matériaux sain et blessé deviennent ceux de la variante
+        /// (chaque <see cref="PatientLook"/> du corps couvre l'un des deux).
+        /// </summary>
+        public void SetLook(int index)
+        {
+            if (body == null) return;
+            foreach (var look in body.GetComponentsInParent<PatientLook>(true))
+            {
+                if (look.BaseMaterial == null) continue;
+                if (look.BaseMaterial.name == BaseName(healthyMaterial)) healthyMaterial = look.Get(index);
+                else if (look.BaseMaterial.name == BaseName(woundedMaterial)) woundedMaterial = look.Get(index);
+            }
+            if (drawn) ApplyBodyMaterial();
+        }
+
+        // Nom du matériau d'origine, même si une variante est déjà en place (« M_Patient_X_Look3 » → « M_Patient_X »)
+        private static string BaseName(Material m) => m == null ? null : System.Text.RegularExpressions.Regex.Replace(m.name, @"_Look\d+$", "");
+
+        private void ApplyBodyMaterial()
+        {
+            if (body != null && healthyMaterial != null && woundedMaterial != null) body.sharedMaterial = wounded ? woundedMaterial : healthyMaterial;
+        }
+
         public void EnsureDrawn()
         {
             if (drawn) return;
@@ -90,11 +120,12 @@ namespace Mowtow.Care
             }
             else selected.AddRange(pool);
 
-            foreach (var e in pool) e.station.gameObject.SetActive(false);
+            // Les postes « à part » (table des médicaments) restent dans la chambre, prescrits ou non
+            foreach (var e in pool) e.station.gameObject.SetActive(e.station.StartsAtStation);
             foreach (var e in selected) e.station.Completed += OnCompleted;
 
-            bool wounded = dressing != null && selected.Any(e => e.station == dressing);
-            if (body != null && healthyMaterial != null && woundedMaterial != null) body.sharedMaterial = wounded ? woundedMaterial : healthyMaterial;
+            wounded = dressing != null && selected.Any(e => e.station == dressing);
+            ApplyBodyMaterial();
             if (woundObjects != null) foreach (var w in woundObjects) if (w != null) w.SetActive(wounded);
 
             ShowNext();
@@ -107,7 +138,7 @@ namespace Mowtow.Care
 
         private void ShowNext()
         {
-            if (Next != null) Next.gameObject.SetActive(Present);
+            if (Next != null) Next.gameObject.SetActive(Present || Next.StartsAtStation);
         }
 
         /// <summary>Lit occupé ou vide (patiente pas encore admise, chambre libre).</summary>

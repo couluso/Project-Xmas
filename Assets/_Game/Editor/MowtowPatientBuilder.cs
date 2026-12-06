@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using UnityEditor;
+using Mowtow.Care;
 using UnityEngine;
 
 namespace Mowtow.EditorTools
@@ -122,6 +123,7 @@ namespace Mowtow.EditorTools
                 center.SetPositionAndRotation(top, Quaternion.LookRotation(Vector3.Cross(alongOrtho, normal), normal));
 
                 BuildDirt(name, inst.transform, smr.sharedMesh.triangles, pos, nrm, onForearm, top, alongOrtho, side, normal);
+                AddLooks(inst, name, name + WoundedSuffix, smr);
                 return PrefabUtility.SaveAsPrefabAsset(inst, WoundedPath(name));
             }
             finally { Object.DestroyImmediate(inst); }
@@ -343,6 +345,7 @@ namespace Mowtow.EditorTools
 
             smr.updateWhenOffscreen = true;
             smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            AddLooks(root, name, name, smr);
 
             var prefab = PrefabUtility.SaveAsPrefabAsset(root, PrefabPath(name));
             Object.DestroyImmediate(root);
@@ -377,6 +380,7 @@ namespace Mowtow.EditorTools
             body.name = name;
             var smr = body.GetComponentInChildren<SkinnedMeshRenderer>();
             smr.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}M_Patient_{name}.mat");
+            AddLooks(root, name, name, smr);
             var bones = body.GetComponentsInChildren<Transform>().GroupBy(Bare).ToDictionary(g => g.Key, g => g.First());
             Transform Bone(string n) => bones.TryGetValue(n, out var t) ? t : throw new KeyNotFoundException($"[Mowtow] Os « {n} » absent de {name}.");
 
@@ -616,6 +620,210 @@ namespace Mowtow.EditorTools
                 if (near.Length == 0) throw new System.InvalidOperationException($"[Mowtow] Pas de bras en x = {x}.");
                 return near;
             }
+        }
+
+        // ------------------------------------------------------------------ Variantes (blouse, cheveux, teint)
+
+        private struct LookSpec
+        {
+            public Color Gown;      // blouse d'hôpital
+            public bool Print;      // petits motifs imprimés
+            public Color Hair;      // couleur cible (alpha 0 = cheveux d'origine)
+            public Color Skin;      // multiplicateur du teint
+            public bool Aged;
+        }
+
+        private static LookSpec L(string gown, bool print, string hair, Color skin, bool aged = false) => new LookSpec
+        {
+            Gown = Hex(gown), Print = print, Hair = hair == null ? Color.clear : Hex(hair), Skin = skin, Aged = aged,
+        };
+
+        private static Color Hex(string h) => ColorUtility.TryParseHtmlString("#" + h, out var c) ? c : Color.magenta;
+
+        private static readonly Color SkinSame = new(1f, 1f, 1f), SkinLight = new(1.07f, 1.07f, 1.09f),
+            SkinTan = new(0.82f, 0.72f, 0.63f), SkinDeep = new(0.56f, 0.45f, 0.38f), SkinOlive = new(0.92f, 0.86f, 0.72f);
+
+        private static LookSpec[] LooksFor(string name) => name == "Carla"
+            ? new[]
+            {
+                L("9DB4C9", false, null, SkinSame),
+                L("A3B79E", true, "15110F", SkinDeep),
+                L("DCE2E4", true, "A9A6A2", SkinLight, true),
+                L("D6BCC0", false, "4A2E1F", SkinOlive),
+                L("8FA7BF", true, "B08A55", SkinSame),
+            }
+            : new[]
+            {
+                L("9DB4C9", false, null, SkinSame),
+                L("A3B79E", false, "3B2A20", SkinSame),
+                L("DCE2E4", true, "B5B2AD", SkinLight, true),
+                L("D6BCC0", true, "1C1918", SkinTan),
+                L("8FA7BF", true, "6E3520", SkinOlive),
+            };
+
+        /// <summary>Génère les variantes du matériau <c>M_Patient_&lt;matName&gt;</c> et ajoute PatientLook au corps.</summary>
+        private static void AddLooks(GameObject root, string name, string matName, SkinnedMeshRenderer smr)
+        {
+            var baseMat = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}M_Patient_{matName}.mat");
+            var specs = LooksFor(name);
+            var mats = new Material[specs.Length];
+            var src = Readable(baseMat.GetTexture("_BaseMap"));
+            var regions = Regions(smr, src.width, src.height, out Color skinRef);
+            for (int k = 0; k < specs.Length; k++)
+                mats[k] = SaveLook($"{matName}_Look{k + 1}", Recolor(src, regions, skinRef, specs[k]), baseMat);
+            var look = root.AddComponent<PatientLook>();
+            var so = new SerializedObject(look);
+            so.FindProperty("baseMaterial").objectReferenceValue = baseMat;
+            var arr = so.FindProperty("looks");
+            arr.arraySize = mats.Length;
+            for (int k = 0; k < mats.Length; k++) arr.GetArrayElementAtIndex(k).objectReferenceValue = mats[k];
+            var aged = so.FindProperty("aged");
+            aged.arraySize = specs.Length;
+            for (int k = 0; k < specs.Length; k++) aged.GetArrayElementAtIndex(k).boolValue = specs[k].Aged;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private const byte RegionNone = 0, RegionBody = 1, RegionFace = 2, RegionHair = 3;
+
+        /// <summary>
+        /// Carte des zones de la texture : visage, cheveux, reste du corps. Les îlots UV de la tête sont « cheveux »
+        /// quand leur couleur moyenne s'éloigne nettement de la peau (yeux, dents et bouche exclus).
+        /// </summary>
+        private static byte[] Regions(SkinnedMeshRenderer smr, int w, int h, out Color skinRef)
+        {
+            var mesh = smr.sharedMesh;
+            var uv = mesh.uv;
+            var tris = mesh.triangles;
+            var weights = mesh.boneWeights;
+            string[] boneNames = smr.bones.Select(Bare).ToArray();
+            string Dominant(int v) => boneNames[weights[v].boneIndex0];
+            var src = Readable(smr.sharedMaterial.GetTexture("_BaseMap") ?? smr.sharedMaterial.mainTexture);
+            var px = src.GetPixels();
+            int sw = src.width, sh = src.height;
+
+            // Îlots : triangles reliés par leurs sommets
+            int n = tris.Length / 3;
+            var parent = Enumerable.Range(0, mesh.vertexCount).ToArray();
+            int Find(int a) { while (parent[a] != a) a = parent[a] = parent[parent[a]]; return a; }
+            for (int t = 0; t < tris.Length; t += 3) { parent[Find(tris[t + 1])] = Find(tris[t]); parent[Find(tris[t + 2])] = Find(tris[t]); }
+            var shells = new Dictionary<int, List<int>>();
+            for (int t = 0; t < tris.Length; t += 3)
+            {
+                int r = Find(tris[t]);
+                if (!shells.TryGetValue(r, out var list)) shells[r] = list = new List<int>();
+                list.Add(t);
+            }
+
+            // Peau de référence : dos des mains
+            var handTris = Enumerable.Range(0, n).Select(i => i * 3).Where(t => Dominant(tris[t]).StartsWith("hand_")).ToList();
+            skinRef = Average(px, sw, sh, uv, tris, handTris, c => !IsSkin(c));
+
+            var map = new byte[w * h];
+            foreach (var shell in shells.Values)
+            {
+                var bones = shell.SelectMany(t => new[] { tris[t], tris[t + 1], tris[t + 2] }).Select(Dominant).ToList();
+                bool head = bones.Count(b => b == "head" || b == "neck") > bones.Count * 0.6f;
+                bool faceParts = bones.Count(b => b.StartsWith("eye") || b.StartsWith("jaw") || b.StartsWith("mouth")) > bones.Count * 0.03f;
+                byte region = RegionBody;
+                if (head || faceParts)
+                {
+                    Color avg = Average(px, sw, sh, uv, tris, shell, null);
+                    Color.RGBToHSV(avg, out _, out float sat, out float val);
+                    float dist = Mathf.Abs(avg.r - skinRef.r) + Mathf.Abs(avg.g - skinRef.g) + Mathf.Abs(avg.b - skinRef.b);
+                    bool hair = head && !faceParts && dist > 0.28f && val < 0.8f && (sat > 0.12f || val < 0.4f);
+                    region = hair ? RegionHair : RegionFace;
+                }
+                foreach (int t in shell)
+                    Raster(uv[tris[t]], uv[tris[t + 1]], uv[tris[t + 2]], w, h, (x, y) =>
+                    {
+                        // Les cheveux l'emportent sur les bords d'îlots voisins
+                        if (map[y * w + x] == RegionNone || region == RegionHair) map[y * w + x] = region;
+                    });
+            }
+            return map;
+        }
+
+        private static Texture2D Recolor(Texture2D src, byte[] map, Color skinRef, LookSpec spec)
+        {
+            int w = src.width, h = src.height;
+            var px = src.GetPixels();
+            var o = (Color[])px.Clone();
+            // Luminances moyennes de la blouse et des cheveux (pour garder les plis et les mèches)
+            float gownSum = 0f, hairSum = 0f; int gownN = 0, hairN = 0;
+            for (int i = 0; i < px.Length; i++)
+            {
+                if (map[i] == RegionBody && !IsSkin(px[i])) { gownSum += Lum(px[i]); gownN++; }
+                else if (map[i] == RegionHair) { hairSum += Lum(px[i]); hairN++; }
+            }
+            float gownMean = Mathf.Max(0.04f, gownSum / Mathf.Max(1, gownN)), hairMean = Mathf.Max(0.03f, hairSum / Mathf.Max(1, hairN));
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * w + x;
+                    var c = px[i];
+                    switch (map[i])
+                    {
+                        case RegionBody when !IsSkin(c):
+                        {
+                            float detail = Mathf.Lerp(1f, Mathf.Clamp(Lum(c) / gownMean, 0.55f, 1.3f), 0.45f);
+                            var g = spec.Gown * detail;
+                            // Petits losanges imprimés, en quinconce
+                            if (spec.Print)
+                            {
+                                int cx = x % 14 - 7, cy = y % 14 - 7;
+                                if ((y / 14) % 2 == 1) cx = (x + 7) % 14 - 7;
+                                if (Mathf.Abs(cx) + Mathf.Abs(cy) <= 2) g = Color.Lerp(g, new Color(0.32f, 0.45f, 0.62f), 0.55f);
+                            }
+                            g.a = 1f;
+                            o[i] = g;
+                            break;
+                        }
+                        case RegionHair when spec.Hair.a > 0f:
+                        {
+                            float k = Mathf.Pow(Mathf.Clamp(Lum(c) / hairMean, 0.25f, 1.35f), 0.85f);
+                            var hc = spec.Hair * k;
+                            hc.a = 1f;
+                            o[i] = hc;
+                            break;
+                        }
+                        case RegionHair:
+                            break;
+                        case RegionNone:
+                            break;
+                        default:
+                            // Peau (visage, mains, cou...) : teinte multipliée, le détail reste
+                            o[i] = new Color(Mathf.Clamp01(c.r * spec.Skin.r), Mathf.Clamp01(c.g * spec.Skin.g), Mathf.Clamp01(c.b * spec.Skin.b), 1f);
+                            break;
+                    }
+                }
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, false);
+            tex.SetPixels(o);
+            tex.Apply();
+            return tex;
+        }
+
+        private static Material SaveLook(string name, Texture2D tex, Material template)
+        {
+            string texPath = $"{TexDir}T_Patient_{name}.png";
+            File.WriteAllBytes(texPath, tex.EncodeToPNG());
+            AssetDatabase.ImportAsset(texPath);
+            var imp = (TextureImporter)AssetImporter.GetAtPath(texPath);
+            imp.filterMode = FilterMode.Point;
+            imp.maxTextureSize = tex.width;
+            imp.sRGBTexture = true;
+            imp.SaveAndReimport();
+
+            string matPath = $"{MatDir}M_Patient_{name}.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(template);
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else mat.CopyPropertiesFromMaterial(template);
+            mat.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(texPath));
+            EditorUtility.SetDirty(mat);
+            return mat;
         }
 
         // ------------------------------------------------------------------ Texture

@@ -40,6 +40,10 @@ namespace Mowtow.Night
             public int Age;
             public State State;
             public Transform Seat;
+            /// <summary>Variante d'apparence (blouse, cheveux, teint), la même au lit et assise.</summary>
+            public int Look = -1;
+            /// <summary>Heure d'entrée notée au tableau (vide tant qu'elle n'est pas admise).</summary>
+            public string AdmittedAt = "";
             public PatientCare Bed => Slot.bed;
             public string Room => Slot.room;
         }
@@ -59,15 +63,22 @@ namespace Mowtow.Night
 
         [Header("Liens")]
         [SerializeField] private ShiftTracker tracker;
-        [Tooltip("Planning punaisé à l'accueil, réécrit selon le tirage.")]
+        [Tooltip("Tableau blanc de l'accueil : patientes présentes, puis les entrées dans l'ordre.")]
         [SerializeField] private TMP_Text board;
+        [Tooltip("Heure au début de la garde (minutes après 23 h), et minutes de jeu par minute réelle.")]
+        [SerializeField] private int shiftStartMinutes = 47;
+        [SerializeField] private float clockSpeed = 5f;
         [SerializeField] private UnityEvent onAllAdmitted;
+        [Tooltip("Première patiente prise en charge (admise ou soignée).")]
+        [SerializeField] private UnityEvent onFirstPatient;
+        private bool firstDone;
 
         [Header("Transfert vers la chambre")]
         [Tooltip("La patiente quitte sa chaise quand elle sort du champ de vision (degrés depuis l'axe du regard).")]
         [SerializeField] private float transferAngle = 62f;
 
         private readonly List<Patient> patients = new List<Patient>();
+        private readonly List<Patient> admissions = new List<Patient>();
 
         public IReadOnlyList<Patient> Patients => patients;
         public Patient NextWaiting => patients.FirstOrDefault(p => p.State == State.Waiting);
@@ -116,12 +127,13 @@ namespace Mowtow.Night
                 patients.Add(Make(s, State.InBed, rng, usedNames));
                 chosen.Add(s);
             }
-            // Ordre des chambres pour le calepin
+            // Ordre des chambres pour le téléphone
             patients.Sort((a, b) => Array.IndexOf(slots, a.Slot).CompareTo(Array.IndexOf(slots, b.Slot)));
 
             foreach (var s in valid)
             {
                 var p = patients.FirstOrDefault(x => x.Slot == s);
+                if (p != null) ApplyLook(p);
                 s.bed.EnsureDrawn();
                 s.bed.SetPresent(p != null && p.State == State.InBed);
                 if (p != null) s.bed.Label = p.Label;
@@ -155,6 +167,7 @@ namespace Mowtow.Night
             var birth = new DateTime(2026 - age, 1 + rng.Next(12), 1 + rng.Next(28));
             return new Patient
             {
+                Look = PickLook(s, age, rng),
                 Slot = s,
                 State = state,
                 FullName = name,
@@ -166,8 +179,43 @@ namespace Mowtow.Night
             };
         }
 
+        private readonly HashSet<(string, int)> usedLooks = new HashSet<(string, int)>();
+
+        /// <summary>Variante au hasard : cheveux gris au-delà de 65 ans, jamais deux fois la même personne.</summary>
+        private int PickLook(Slot s, int age, System.Random rng)
+        {
+            var look = s.bed.GetComponentInChildren<PatientLook>(true);
+            if (look == null || look.Count == 0) return -1;
+            var body = look.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            string key = body != null && body.sharedMesh != null ? body.sharedMesh.name : "";
+            var options = Enumerable.Range(0, look.Count).Where(i => look.IsAged(i) == age > 65).ToList();
+            if (options.Count == 0) options = Enumerable.Range(0, look.Count).ToList();
+            var fresh = options.Where(i => !usedLooks.Contains((key, i))).ToList();
+            int pick = (fresh.Count > 0 ? fresh : options)[rng.Next((fresh.Count > 0 ? fresh : options).Count)];
+            usedLooks.Add((key, pick));
+            return pick;
+        }
+
+        private static void ApplyLook(Patient p)
+        {
+            if (p.Look < 0) return;
+            foreach (var look in p.Bed.GetComponentsInChildren<PatientLook>(true)) look.Apply(p.Look);
+            // Le soin choisit ensuite entre corps sain et blessé : il doit connaître la variante
+            p.Bed.SetLook(p.Look);
+            if (p.Slot.seated != null)
+                foreach (var look in p.Slot.seated.GetComponentsInChildren<PatientLook>(true)) look.Apply(p.Look);
+        }
+
+        private void FirstPatient()
+        {
+            if (firstDone) return;
+            firstDone = true;
+            onFirstPatient?.Invoke();
+        }
+
         private void OnCare(CareStation station)
         {
+            FirstPatient();
             if (tracker != null) tracker.Count();
             Changed?.Invoke();
         }
@@ -177,6 +225,9 @@ namespace Mowtow.Night
         {
             if (p == null || p.State != State.Waiting) return;
             p.State = State.Admitted;
+            p.AdmittedAt = Clock();
+            admissions.Add(p);
+            FirstPatient();
             if (tracker != null) tracker.Count();
             RefreshBoard();
             Changed?.Invoke();
@@ -185,7 +236,9 @@ namespace Mowtow.Night
 
         private void Update()
         {
-            if (CareStation.ActiveSessions > 0) return; // pas pendant la paperasse : la caméra est sur le bureau
+            // Pas pendant un soin ni la paperasse (la caméra est sur le bureau) ; mais quand on se retourne
+            // pour écrire au tableau, la patiente peut filer dans sa chambre
+            if (CareStation.ActiveSessions > 0 && !AdmissionStation.FacingBoard) return;
             var cam = Camera.main;
             if (cam == null) return;
             foreach (var p in patients)
@@ -205,11 +258,21 @@ namespace Mowtow.Night
             }
         }
 
+        /// <summary>Heure de la garde, d'après le temps passé dans la scène.</summary>
+        public string Clock()
+        {
+            int minutes = 23 * 60 + shiftStartMinutes + Mathf.FloorToInt(Time.timeSinceLevelLoad / 60f * clockSpeed);
+            return $"{minutes / 60 % 24:00}h{minutes % 60:00}";
+        }
+
         private void RefreshBoard()
         {
             if (board == null) return;
-            var lines = patients.Select(p => $"{p.Room} — {(p.State == State.Waiting ? "<i>à admettre</i>" : p.FullName)}");
-            board.text = "<b>GARDE DE NUIT</b>\n\n" + string.Join("\n", lines) + "\n\n<size=70%>Admettre les entrées à l'accueil.\nFaire les soins prescrits.\nNe pas réveiller les patientes.</size>";
+            // Les entrées sont ajoutées à la fin : l'accueil peut « écrire » la dernière ligne au feutre
+            var present = patients.Where(p => p.State == State.InBed && !admissions.Contains(p)).Select(p => $"{p.Room} — {p.FullName}");
+            var entries = admissions.Select(p => $"{p.Room} — {p.FullName}  <size=75%>({p.AdmittedAt})</size>");
+            board.text = "<b>GARDE DE NUIT</b>\n" + string.Join("\n", present)
+                       + "\n\n<b>ENTRÉES</b>" + (admissions.Count > 0 ? "\n" + string.Join("\n", entries) : "");
         }
     }
 }

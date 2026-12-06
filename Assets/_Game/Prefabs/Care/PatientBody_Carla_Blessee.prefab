@@ -186,8 +186,36 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 7289822592003321733, guid: e04d59641bd9b044f85f9e5b921c3284, type: 3}
       insertIndex: -1
       addedObject: {fileID: 6720987364221681350}
-    m_AddedComponents: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 4385257859320211809, guid: e04d59641bd9b044f85f9e5b921c3284, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6337475495086921971}
   m_SourcePrefab: {fileID: 100100000, guid: e04d59641bd9b044f85f9e5b921c3284, type: 3}
+--- !u!1 &436413507220232430 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 4385257859320211809, guid: e04d59641bd9b044f85f9e5b921c3284, type: 3}
+  m_PrefabInstance: {fileID: 4239544265728733583}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &6337475495086921971
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 436413507220232430}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 65688b788f68b2947ad5ec644bbb7a41, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Mowtow.Care.PatientLook
+  baseMaterial: {fileID: 2100000, guid: 6bbd36ff1c823dd4d8e67f2c64046ffa, type: 2}
+  looks:
+  - {fileID: 2100000, guid: 6d01da87c6a274349beb156360befd58, type: 2}
+  - {fileID: 2100000, guid: aef0e4e51659c46488f2e9ac09ba04f1, type: 2}
+  - {fileID: 2100000, guid: 8c666ffabe09cd946860f1c53beb5127, type: 2}
+  - {fileID: 2100000, guid: 499b395dd4128fa4189a3b77b2051178, type: 2}
+  - {fileID: 2100000, guid: 5d91fb7e580c4a743a3bafe35fa64871, type: 2}
+  aged: 0000010000y
 --- !u!4 &6917322362534206986 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 7289822592003321733, guid: e04d59641bd9b044f85f9e5b921c3284, type: 3}

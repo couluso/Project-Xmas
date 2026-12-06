@@ -23,13 +23,19 @@ namespace Mowtow.Care
         [SerializeField] private Transform dropFrom;
         [SerializeField] private Transform dropTo;
         [SerializeField] private TMP_Text display;
+        [Tooltip("Fiche de prescription posée sur la table (affiche le débit tiré).")]
+        [SerializeField] private TMP_Text prescription;
 
         [Header("Débit (gouttes/min)")]
         [SerializeField] private float targetRate = 30f;
-        [SerializeField] private float tolerance = 3f;
+        [Tooltip("Débit prescrit tiré au hasard pour la nuit, entre ces bornes (x = y : débit fixe).")]
+        [SerializeField] private Vector2Int randomRate = new Vector2Int(18, 45);
+        [Tooltip("Écart toléré (0 = pile la valeur prescrite).")]
+        [SerializeField] private float tolerance = 0f;
         [SerializeField] private float holdTime = 2.5f;
         [SerializeField] private float maxRate = 90f;
-        [SerializeField] private float scrollStep = 2f;
+        [Tooltip("Gouttes/min par cran de molette.")]
+        [SerializeField] private float scrollStep = 1f;
 
         [Header("Sons")]
         [SerializeField] private AudioClip hangClip;
@@ -37,7 +43,8 @@ namespace Mowtow.Care
         [SerializeField] private AudioClip tickClip;
 
         private Phase phase;
-        private float rate;
+        private float rate;      // valeur continue (glisser sur la roulette)
+        private int shown;       // valeur réglée, entière
         private float inRange;
         private float dropTimer;
         private float dropAnim = -1f;
@@ -52,6 +59,8 @@ namespace Mowtow.Care
             bagRot = bag.localRotation;
             if (tubing != null) tubingScale = tubing.transform.localScale;
             if (drop != null) drop.gameObject.SetActive(false);
+            if (randomRate.y > randomRate.x) targetRate = Random.Range(randomRate.x, randomRate.y + 1);
+            if (prescription != null) prescription.text = $"<b>PRESCRIPTION</b>\nNaCl 0,9 %\n<b>{targetRate:0} gouttes/min</b>";
         }
 
         protected override void OnBegin()
@@ -61,6 +70,7 @@ namespace Mowtow.Care
             bag.localRotation = bagRot;
             if (tubing != null) tubing.SetActive(false);
             rate = 0f;
+            shown = 0;
             inRange = 0f;
             UpdateDisplay();
             phase = Phase.Hang;
@@ -82,18 +92,20 @@ namespace Mowtow.Care
             }
             else if (phase == Phase.Adjust)
             {
-                float before = rate;
-                rate += Scroll * scrollStep;
-                if (Held && MouseOver(rollerCollider)) rate += MouseDelta.y * 0.12f;
+                int before = shown;
+                float scroll = Scroll;
+                if (scroll != 0f) rate = Mathf.Round(rate) + scroll * scrollStep; // la molette tombe sur des valeurs rondes
+                if (Held && MouseOver(rollerCollider)) rate += MouseDelta.y * 0.08f;
                 rate = Mathf.Clamp(rate, 0f, maxRate);
-                if (Mathf.Abs(rate - lastTick) >= 2f)
+                shown = Mathf.RoundToInt(rate);
+                if (shown != before)
                 {
-                    lastTick = rate;
-                    Play(tickClip, 0.5f, rate > before ? 1.1f : 0.9f);
+                    lastTick = shown;
+                    Play(tickClip, 0.45f, shown > before ? 1.1f : 0.9f);
                 }
                 roller.localRotation = Quaternion.Euler(rate * -6f, 0f, 0f);
 
-                bool ok = Mathf.Abs(rate - targetRate) <= tolerance;
+                bool ok = OnTarget;
                 inRange = ok ? inRange + dt : Mathf.Max(0f, inRange - dt * 2f);
                 Progress(inRange / holdTime);
                 Instruction(ok ? "Parfait... laissez couler" : $"Réglez le débit à {targetRate:0} gouttes/min (molette)");
@@ -111,9 +123,9 @@ namespace Mowtow.Care
         private void UpdateDrops(float dt)
         {
             if (drop == null || phase == Phase.Hang) return;
-            if (rate > 0.5f)
+            if (shown > 0)
             {
-                dropTimer += dt * rate / 60f;
+                dropTimer += dt * shown / 60f;
                 if (dropTimer >= 1f)
                 {
                     dropTimer -= 1f;
@@ -136,11 +148,12 @@ namespace Mowtow.Care
             }
         }
 
+        private bool OnTarget => Mathf.Abs(shown - targetRate) <= tolerance + 0.01f;
+
         private void UpdateDisplay()
         {
             if (display == null) return;
-            bool ok = Mathf.Abs(rate - targetRate) <= tolerance;
-            display.text = $"<size=60%>DÉBIT</size>\n<color={(ok ? "#9CF0A8" : "#F0E6C8")}>{rate:00}</color> <size=50%>gt/min</size>";
+            display.text = $"<size=60%>DÉBIT</size>\n<color={(OnTarget ? "#9CF0A8" : "#F0E6C8")}>{shown:00}</color> <size=50%>gt/min</size>";
         }
 
         private IEnumerator Hang()

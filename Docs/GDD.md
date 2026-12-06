@@ -22,7 +22,7 @@ Garage (départ) → Trajet R7 (route brumeuse) → Clinique : garde (3-4 soins 
 
 | Nuit | Route | Clinique | Dérangement |
 |------|-------|----------|-------------|
-| 1 | Normale, brouillard, un cerf | 3 patients, tout est « presque » normal | Bip cardiaque désynchronisé, une porte qui se referme |
+| 1 | Normale, brouillard, une silhouette au bord de la route | 3 patients, tout est « presque » normal | Bip cardiaque désynchronisé, une porte qui se referme |
 | 2 | La route boucle, panneau « RENTRE » | Patients sans visage, dossier à son nom | Couloirs qui s'allongent, néons, perfusion noire |
 | 3 | Route qui s'effondre en lignes blanches | Un seul patient : elle, lit 7 | Elle se soigne elle-même → réveil |
 
@@ -55,13 +55,17 @@ Chaque soin réussi : flash doux, son « validation », la jauge de garde progre
 - Interagir (E / clic) avec un poste : la caméra glisse sur le geste, la souris devient un curseur. Clic droit / Échap : quitter (le soin repart de zéro).
 - Constantes : enfiler le brassard → pomper la poire jusqu'à la zone verte (trop = « Trop serré ! ») → maintenir la valve, battements audibles entre systolique et diastolique → « TA 12/8 ».
 - Injection : prendre la seringue → viser la veine au pli du coude (zoom) → piquer (léger ralenti ; à côté = hématome) → maintenir pour pousser le piston → coton.
-- Perfusion : accrocher la poche → molette (ou glisser la roulette) jusqu'à 30 gouttes/min, tenir 2,5 s. Gouttes et afficheur en temps réel.
+- Perfusion : accrocher la poche → molette (1 cran = 1 goutte/min) ou glisser la roulette jusqu'au débit prescrit pile (tiré entre 18 et 45 gouttes/min, `IVStation.randomRate`, affiché sur la fiche de prescription), tenir 2,5 s. Gouttes et afficheur en temps réel.
 - Pansement : frotter la plaie avec la compresse (mousse, la plaie s'éclaircit) → poser le pansement → le lisser pli par pli.
 - Médicaments : trier les comprimés dans le pilulier Matin/Midi/Soir selon l'ordonnance (« lit 7 »).
 - Feedback commun : objet survolé qui s'éclaircit, curseur qui pulse et se contracte au clic, « ÉTAPE n / N » dans le titre, caméra qui respire légèrement.
 - Patients : scans Renderpeople (CC-BY) posés allongés par `Editor/MowtowPatientBuilder.cs` → `Prefabs/Care/PatientBody_Claudia|Carla`,
   bras gauche paume vers le haut, manche retroussée ; les accessoires de soin (garrot, brassard, cathéter) sont placés
-  d'après des coupes du vrai bras (pas de veines modélisées). Le drap est un volume simple qui respire.
+  d'après des coupes du vrai bras (pas de veines modélisées). Le drap (`Editor/MowtowSheetBuilder.cs`) est un maillage
+  drapé sur le corps (champ de hauteur lissé, pans qui tombent, plis), tout le bras de soin reste dessus (le drap retombe
+  le long du flanc, à l'extérieur du corps) ; tissu double face, sans collider ; il respire avec la poitrine.
+- Variantes d'apparence (`PatientLook`) : 5 par modèle (blouse, cheveux, teint ; certaines aux cheveux gris pour les > 65 ans),
+  textures recolorées par le builder. `NightRoster` en tire une par patiente, la même couchée et assise. Pas encore d'hommes.
 - Variante blessée `PatientBody_Claudia_Blessee` (Prefab Variant) : éraflure peinte dans la texture de l'avant-bras,
   fine couche de saleté `WoundDirt` qui épouse la peau, repère `WoundCenter` (X le long du bras, Y = normale) sur lequel
   se calent la zone à frotter et le pansement.
@@ -114,18 +118,57 @@ Ces WAV sont marqués `mowtow:real` : les builders J0-J3 ne les régénèrent pl
 - **J4 Nuit 1** complète (vertical slice).
   Choix validés : une seule scène `Night01` (maison → route → clinique, sans chargement).
   Départ dans la maison (salon/cuisine mal rangé), R7 garée dans la cour.
-  3 patients, nombre et types de soins tirés au hasard à chaque partie.
-  Fin : bruit de réveil à la fin du service, retour à la moto, fondu après un trajet
-  (durée réglable, pour accueillir des événements sur la route).
+  3 à 6 patientes, nombre et types de soins tirés au hasard à chaque partie.
+  Fin : retour à la moto, fondu en passant une zone de la route assez tôt (`Zone_Fondu_Retour`), arrivée à la maison dans le noir ; aller dormir
+  sur le canapé → noir, réveil qui sonne → carton « NUIT 2 » (chargera `Night02` quand elle existera).
   Implémenté (menu `Mowtow/Builders/J4 - Construire la Nuit 1`, `Editor/MowtowJ4Builder.cs`) :
-  - Maison 8×6 m à l'origine, route « Route_Maison_Clinique » (~1,3 km), clinique « des Pins »
-    (hall, couloir, 3 chambres, réserve verrouillée).
+  - Maison 8×6 m à l'origine, route « Route_Maison_Clinique » (~1,3 km), clinique « des Pains » :
+    RDC + étage reliés par un ascenseur (`Elevator` + `ElevatorButton`, une cabine par étage,
+    passage d'une cabine à l'autre portes fermées). Hall avec accueil, salle d'attente (6 chaises),
+    tableau blanc derrière l'accueil ; 8 chambres (portes fermées au départ), réserve, salle de pause,
+    poste de soins, salle 9 verrouillée (au fond ; Chambre 5 devant l'ascenseur). Chaque porte a une petite plaquette
+    murale à côté (`Plaquette_<salle>`). Afficheurs palier/cabine (▲/▼ quand la cabine arrive),
+    bouton qui s'enfonce et s'allume, musique d'ascenseur, fermeture automatique des portes.
+  - Mobilier interactif (`Openable`, charnière ou tiroir) : cuisine de la maison (placards, frigo,
+    micro-ondes), tiroirs de la console d'entrée, salle de pause (frigo, placard café, casiers),
+    poste de soins (caisson, armoire à pharmacie).
+  - Sons continus étouffés derrière les murs (`AudioOcclusion` sur les sources 3D de la scène).
+  - Budget d'ombres (`LightBudget`, objet `Budget_Ombres`) : seules les 3 lampes les plus proches
+    projettent des ombres (sinon ~13 FPS près de la clinique).
+  - Parking (`ClinicParking`, objet `Parking_Moto`) : en franchissant `Entree_Freinage` (ou plus tôt si trop vite), la moto
+    freine seule jusqu'au point `Arret_Arrivee` ; la joueuse garde la direction (freinage/gaz assistés) ;
+    à la première patiente prise en charge (admise ou soignée, `NightRoster.onFirstPatient`), elle est remise garée sur
+    `Place_Retour`, tournée vers la route.
+  - `NightRoster` (objet `Patientes`) : tirage de 3 à 6 patientes (noms, naissance, motif, allergies),
+    dont 1 à 3 à admettre, assises en salle d'attente ; la patiente du lit 7 est toujours là.
+  - Admission (`AdmissionStation`, bureau d'accueil) : comparer dossier et carte d'identité,
+    cliquer le champ erroné pour le corriger, tamponner CONFORME puis ADMIS, se retourner et
+    cliquer le tableau blanc : le feutre y écrit « Chambre N — Nom (heure) » avec son crissement.
+    La patiente rejoint son lit hors du champ de vision (y compris pendant qu'on écrit au tableau, dos à la salle).
+  - Téléphone (`Prefabs/UI/Phone.prefab`, script `Phone`), façon Fears to Fathom : monte du bas à droite,
+    applis Patients / Nuit (objectif + historique) / Messages / Réglages (= pause : Reprendre,
+    Recommencer la nuit, Quitter). TAB → Patients (ou la conversation non lue), Échap → Réglages.
+    Jeu figé, son atténué, indisponible pendant un soin. Heure qui avance avec la garde.
+    Les dossiers (appli Patients) n'apparaissent qu'à l'arrivée au parking (`Phone.RevealPatients`).
+    Messages : fils éditables dans l'Inspector (`threads`), et pour la mise en scène
+    `Phone.Current.Receive(contact, texte, deMoi)` ou l'événement `PhoneMessageEvent` : vibration +
+    notification en bas à droite. Exemple : SMS de la clinique en fin de garde (`06b_SMS_FinDeGarde`).
+  - Médicaments : une table dans chaque chambre (indice en regardant la patiente). L'ordonnance est
+    tirée au hasard mais fixée par la combinaison de soins (même combinaison → même ordonnance).
+    6 sortes : comprimé blanc, gélule rouge, bille jaune, gros comprimé bleu, losange vert, gélule
+    orange. On peut tenir 2 pilules à la fois.
   - Lits-prefabs `Prefabs/Care/PatientBed_<nom>` : `PatientCare` tire 1 à 3 soins (ordre conservé),
     n'active que le poste en cours et range le matériel du soin fini.
   - Déroulé (objet `Deroule`) : carton « NUIT 1 / 23:47 » → objectifs (`ObjectiveHUD`) →
-    réveil sur `ShiftTracker.onShiftComplete` → `RideHomeEvent` (`rideDuration` réglable) →
-    carton « FIN DE LA NUIT 1 / 06:31 », moto verrouillée dans le noir.
-  - Événements : cerf sur la route (`CrossingEvent`), moniteur désynchronisé, porte qui se referme,
+    `ShiftTracker.onShiftComplete` → `RideHomeEvent` (zone `Zone_Fondu_Retour` à ~85 % de la route, `rideDuration` 45 s en secours) → fondu « 06:31 », moto
+    garée et joueuse téléportée dans la maison → objectif « Aller dormir (canapé) » → `SleepSpot` sur le
+    canapé → `SleepEvent` : noir, silence, réveil, carton « NUIT 2 » (« À suivre... » tant que `Night02`
+    n'existe pas dans les Build Settings).
+  - Événements : silhouette au bord de la route à l'aller (`WatcherEvent`, `Prefabs/World/Silhouette`,
+    vrai corps Renderpeople teint en noir mat, 2 m, à 5,5 m du bord, deux yeux qui brillent) :
+    arrivée à sa hauteur, le temps ralentit (×0,15), le regard est happé ~0,3 s, violons stridents ; elle détale aussitôt dans un bruit de pas dans les fourrés et quand
+    elle s'enfuit le temps reprend son cours. Pas de pilote auto : la joueuse garde la moto ;
+    moniteur désynchronisé, porte qui se referme,
     réserve verrouillée, regard du lit 7.
 - **J5 Nuits 2-3 + fin**.
 - **J6 Shell & polish** : menu, options, sauvegarde, crédits, message secret, build PC.

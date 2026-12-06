@@ -7341,6 +7341,11 @@ MonoBehaviour:
   engine: {fileID: 2027766048465654093}
   riderRig: {fileID: 7987656010413908186}
   dismountPoint: {fileID: 6538354003958167876}
+  riderArms:
+  - {fileID: 4989685380663980709}
+  - {fileID: 8880055221472740903}
+  - {fileID: 3808014697156271903}
+  - {fileID: 494345016146562629}
   maxDismountSpeed: 1.5
   startMountedPlayer: {fileID: 0}
 --- !u!114 &8951610676756330761

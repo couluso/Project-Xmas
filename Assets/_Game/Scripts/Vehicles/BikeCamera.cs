@@ -49,6 +49,10 @@ namespace Mowtow.Vehicles
         private float nod, nodVel;
         private float smoothLean;
 
+        /// <summary>Point que la caméra est forcée de regarder (scène scriptée), et poids de ce regard (0-1).</summary>
+        public Transform ForcedTarget { get; set; }
+        public float ForcedWeight { get; set; }
+
         private void Awake()
         {
             basePos = transform.localPosition;
@@ -110,6 +114,18 @@ namespace Mowtow.Vehicles
             float lateral = -Mathf.Sin(lean * Mathf.Deg2Rad) * headLateral;
             transform.localPosition = basePos + new Vector3(lateral, 0f, 0f) + vib;
             transform.localRotation = Quaternion.Euler(pitch + bike.PitchFx * 0.5f + nod, yaw, lean * leanFollow);
+            if (ForcedTarget != null && ForcedWeight > 0f)
+            {
+                // Le regard est happé : la tête se tourne vers la cible, l'horizon reste droit
+                Quaternion forced = Quaternion.LookRotation(ForcedTarget.position - transform.position, Vector3.up);
+                Quaternion local = Quaternion.Inverse(transform.parent.rotation) * forced;
+                transform.localRotation = Quaternion.Slerp(transform.localRotation, local, Mathf.Clamp01(ForcedWeight));
+                // La joueuse reprend la main là où la tête s'est tournée
+                Vector3 eu = local.eulerAngles;
+                yaw = Mathf.Lerp(yaw, Mathf.Clamp(Mathf.DeltaAngle(0f, eu.y), -yawLimit, yawLimit), ForcedWeight);
+                pitch = Mathf.Lerp(pitch, Mathf.Clamp(Mathf.DeltaAngle(0f, eu.x), minPitch, maxPitch), ForcedWeight);
+                idleLookTime = 0f;
+            }
 
             cam.fieldOfView = baseFov + speedFov * Mathf.Pow(s, 1.3f) + fovPunch;
             if (shaker != null) shaker.ConstantTrauma = speedTrauma * s * s;

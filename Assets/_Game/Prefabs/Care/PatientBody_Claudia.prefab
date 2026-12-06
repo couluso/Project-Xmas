@@ -998,6 +998,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 7166337261426535527}
+  - component: {fileID: 8055121332628012972}
   m_Layer: 0
   m_Name: PatientBody_Claudia
   m_TagString: Untagged
@@ -1022,6 +1023,26 @@ Transform:
   - {fileID: 8458435145030820890}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &8055121332628012972
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2752376451643841258}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 65688b788f68b2947ad5ec644bbb7a41, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Mowtow.Care.PatientLook
+  baseMaterial: {fileID: 2100000, guid: 9957b976f560d6949a0a890b17551da0, type: 2}
+  looks:
+  - {fileID: 2100000, guid: 7345e4111896d8f4c82ceebbb3fd2c2b, type: 2}
+  - {fileID: 2100000, guid: 3ea31a6fa5bdb6e4cb1c951c6c2baa30, type: 2}
+  - {fileID: 2100000, guid: e813e56c0f943ae4ea3c0b286551b14c, type: 2}
+  - {fileID: 2100000, guid: 2d6742aa9dbfa364bb4fdcbc25bdd8a3, type: 2}
+  - {fileID: 2100000, guid: d77a2824bcd6f2948ab546d94d23ab6b, type: 2}
+  aged: 0000010000y
 --- !u!1 &2811475463592536705
 GameObject:
   m_ObjectHideFlags: 0

@@ -75,7 +75,19 @@ namespace Mowtow.Vehicles
         public bool Mounted { get; set; }
         public bool ControlLocked { get; set; }
         public bool HasControl => Mounted && !ControlLocked;
+
+        /// <summary>Pilotage automatique (scène scriptée) : ces commandes remplacent celles de la joueuse.</summary>
+        public bool Autopilot { get; set; }
+        public float AutoThrottle { get; set; }
+        public float AutoBrake { get; set; }
+        public float AutoSteer { get; set; }
         public bool EngineRunning { get; set; }
+
+        /// <summary>Aide au freinage (arrivée au parking) : frein minimal imposé, gaz coupés ; la joueuse garde la direction.</summary>
+        public float AssistBrake { get; set; }
+        /// <summary>Gaz imposés pendant l'aide (pour avancer au pas), sinon gaz coupés.</summary>
+        public float AssistThrottle { get; set; }
+        public bool Assisted { get; set; }
 
         public float Speed { get; private set; }
         public float SpeedKmh => Speed * 3.6f;
@@ -123,9 +135,14 @@ namespace Mowtow.Vehicles
             Vector3 flatFwd = Quaternion.Euler(0f, heading, 0f) * Vector3.forward;
             Speed = Mathf.Max(0f, Vector3.Dot(rb.linearVelocity, transform.forward));
 
-            float tIn = HasControl && EngineRunning ? input.Throttle : 0f;
-            float bIn = HasControl ? input.Brake : (Mounted ? 0.3f : 1f);
-            float sIn = HasControl ? input.Steer : 0f;
+            float tIn = Autopilot && Mounted ? (EngineRunning ? AutoThrottle : 0f) : HasControl && EngineRunning ? input.Throttle : 0f;
+            float bIn = Autopilot && Mounted ? AutoBrake : HasControl ? input.Brake : (Mounted ? 0.3f : 1f);
+            float sIn = Autopilot && Mounted ? AutoSteer : HasControl ? input.Steer : 0f;
+            if (Assisted && Mounted && !Autopilot)
+            {
+                tIn = EngineRunning ? AssistThrottle : 0f;
+                bIn = Mathf.Max(bIn, AssistBrake);
+            }
             Throttle = Mathf.MoveTowards(Throttle, tIn, 6f * dt);
             Brake = Mathf.MoveTowards(Brake, bIn, 8f * dt);
             Steer = Mathf.MoveTowards(Steer, sIn, steerResponse * dt);

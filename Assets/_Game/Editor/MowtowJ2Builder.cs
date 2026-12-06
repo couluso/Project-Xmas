@@ -131,7 +131,7 @@ namespace Mowtow.EditorTools
         {
             public Material Skin, Hair, Sheet, Mattress, BedFrame, Steel, Tray, Chrome, Rubber, Cuff, GaugeFace, NeedleRed, Zone,
                 Vein, Tourniquet, Bruise, Cotton, Glass, Liquid, Bag, Tube, PlasticWhite, Display, Wound, Bandage, Betadine,
-                PillWhite, PillRed, PillYellow, Organizer, Paper, Wood, Floor, Wall, Ceiling, Curtain, Dark;
+                PillWhite, PillRed, PillYellow, PillBlue, PillGreen, PillOrange, Organizer, Paper, Wood, Floor, Wall, Ceiling, Curtain, Dark;
         }
 
         private static Mt BuildMaterials()
@@ -140,7 +140,7 @@ namespace Mowtow.EditorTools
             {
                 Skin = B.Mat("M_Skin", B.Hex("C9A48C"), 0.35f),
                 Hair = B.Mat("M_Hair", B.Hex("1C1512"), 0.25f),
-                Sheet = B.Mat("M_BedSheet", B.Hex("CFCBBE"), 0.15f),
+                Sheet = DoubleSided(B.Mat("M_BedSheet", B.Hex("CFCBBE"), 0.15f)), // le dessous du drap se voit dans les plis
                 Mattress = B.Mat("M_Mattress", B.Hex("6F8A8C"), 0.3f),
                 BedFrame = B.Mat("M_BedFrame", B.Hex("8C9496"), 0.55f, 0.6f),
                 Steel = B.Mat("M_SteelTable", B.Hex("7F878A"), 0.6f, 0.8f),
@@ -164,9 +164,13 @@ namespace Mowtow.EditorTools
                 Wound = B.Mat("M_Wound", B.Hex("471A10"), 0.75f),
                 Bandage = B.Mat("M_Bandage", B.Hex("D9B896"), 0.2f),
                 Betadine = B.Mat("M_Betadine", B.Hex("6B2E10"), 0.7f),
-                PillWhite = B.Mat("M_PillWhite", B.Hex("EEEDE6"), 0.4f),
-                PillRed = B.Mat("M_PillRed", B.Hex("A31F25"), 0.7f),
-                PillYellow = B.Mat("M_PillYellow", B.Hex("E3C23A"), 0.5f),
+                // Couleurs franches et un peu de lueur propre : on les distingue même sous la lampe chaude
+                PillWhite = B.Mat("M_PillWhite", B.Hex("F4F4F0"), 0.4f, 0f, B.Hex("F4F4F0") * 0.12f),
+                PillRed = B.Mat("M_PillRed", B.Hex("C41E24"), 0.7f, 0f, B.Hex("C41E24") * 0.25f),
+                PillYellow = B.Mat("M_PillYellow", B.Hex("F2D12A"), 0.5f, 0f, B.Hex("F2D12A") * 0.2f),
+                PillBlue = B.Mat("M_PillBlue", B.Hex("2F6BE0"), 0.6f, 0f, B.Hex("2F6BE0") * 0.3f),
+                PillGreen = B.Mat("M_PillGreen", B.Hex("2FA84A"), 0.5f, 0f, B.Hex("2FA84A") * 0.25f),
+                PillOrange = B.Mat("M_PillOrange", B.Hex("F07818"), 0.6f, 0f, B.Hex("F07818") * 0.25f),
                 Organizer = B.Mat("M_PillOrganizer", B.Hex("7FA6BA"), 0.6f),
                 Paper = B.Mat("M_Paper", B.Hex("E8E2D0"), 0.05f),
                 Wood = B.Mat("M_DeskWood", B.Hex("5A4636"), 0.3f),
@@ -176,6 +180,14 @@ namespace Mowtow.EditorTools
                 Curtain = B.Mat("M_Curtain", B.Hex("6E8C86"), 0.1f),
                 Dark = B.Mat("M_Dark", B.Hex("15181A"), 0.2f),
             };
+        }
+
+        private static Material DoubleSided(Material m)
+        {
+            m.SetFloat("_Cull", (float)UnityEngine.Rendering.CullMode.Off);
+            m.doubleSidedGI = true;
+            EditorUtility.SetDirty(m);
+            return m;
         }
 
         private static Material Transparent(string name, Color c, float smooth)
@@ -339,19 +351,14 @@ namespace Mowtow.EditorTools
                 P(bed, "Wheel", PrimitiveType.Cylinder, new Vector3(c.x, 0.04f, c.y), new Vector3(0.07f, 0.015f, 0.07f), new Vector3(90, 0, 0), m.Rubber);
             }
             P(bed, "Mattress", PrimitiveType.Cube, new Vector3(0, 0.53f, 0.55f), new Vector3(1.95f, 0.14f, 0.92f), Vector3.zero, m.Mattress, true);
-            P(bed, "Headboard", PrimitiveType.Cube, new Vector3(0.98f, 0.75f, 0.55f), new Vector3(0.04f, 0.6f, 0.95f), Vector3.zero, m.BedFrame, true);
-            P(bed, "Footboard", PrimitiveType.Cube, new Vector3(-0.98f, 0.65f, 0.55f), new Vector3(0.04f, 0.4f, 0.95f), Vector3.zero, m.BedFrame, true);
+            P(bed, "Headboard", PrimitiveType.Cube, new Vector3(0.985f, 0.75f, 0.55f), new Vector3(0.04f, 0.6f, 0.95f), Vector3.zero, m.BedFrame, true);
+            P(bed, "Footboard", PrimitiveType.Cube, new Vector3(-0.985f, 0.65f, 0.55f), new Vector3(0.04f, 0.4f, 0.95f), Vector3.zero, m.BedFrame, true);
             P(bed, "Rail", PrimitiveType.Cylinder, new Vector3(0.25f, 0.5f, 0.06f), new Vector3(0.025f, 0.45f, 0.025f), new Vector3(0, 0, 90), m.Chrome);
 
             var patient = B.Child(bed, "Patient", Vector3.zero);
-            // Drap posé sur le corps : il s'arrête sous les bras, le bras de soin reste dehors
             P(patient, "Pillow", PrimitiveType.Cube, new Vector3(0.66f, 0.635f, 0.42f), new Vector3(0.36f, 0.07f, 0.55f), new Vector3(0, 0, 10), m.Sheet);
-            var sheet = P(patient, "Sheet", PrimitiveType.Cube, new Vector3(-0.37f, 0.625f, 0.53f), new Vector3(1.2f, 0.05f, 0.6f), Vector3.zero, m.Sheet, true);
-            // Poitrine sous le drap : c'est elle qui respire
+            // Poitrine : os du drap qui se soulève à la respiration (placé sur le vrai thorax plus bas)
             var chest = B.Child(patient, "Chest", new Vector3(-0.08f, 0.7f, 0.425f));
-            P(chest, "Torso", PrimitiveType.Capsule, Vector3.zero, new Vector3(0.25f, 0.34f, 0.42f), new Vector3(0, 0, 90), m.Sheet);
-            P(patient, "Legs", PrimitiveType.Capsule, new Vector3(-0.6f, 0.7f, 0.41f), new Vector3(0.22f, 0.38f, 0.36f), new Vector3(0, 0, 90), m.Sheet);
-            P(patient, "Feet", PrimitiveType.Capsule, new Vector3(-0.88f, 0.72f, 0.41f), new Vector3(0.24f, 0.2f, 0.3f), new Vector3(0, 0, 90), m.Sheet);
 
             // Corps réaliste (prefab imbriqué) : tête et main ont des pivots alignés sur le lit
             var body = (GameObject)PrefabUtility.InstantiatePrefab(bodyPrefab != null ? bodyPrefab : patientBody, patient);
@@ -360,6 +367,11 @@ namespace Mowtow.EditorTools
             var headPivot = body.GetComponentsInChildren<Transform>().First(t => t.name == "HeadPivot");
             var handPivot = body.GetComponentsInChildren<Transform>().First(t => t.name == "HandPivot");
             var head = body.GetComponentInChildren<SkinnedMeshRenderer>();
+
+            // Drap drapé qui épouse le corps : il s'arrête sous les bras, le bras de soin reste dehors
+            var spine = body.GetComponentsInChildren<Transform>().First(t => t.name.StartsWith("spine_03"));
+            chest.position = spine.position;
+            var sheet = MowtowSheetBuilder.Build(patient, body, chest, m.Sheet);
 
             // Collider qui épouse le vrai bras (fourni par le prefab du corps)
             var armCol = body.transform.Find("ArmCollider");
@@ -581,8 +593,8 @@ namespace Mowtow.EditorTools
             // Pied à perfusion
             var pole = B.Child(root.transform, "IVPole", Vector3.zero);
             P(pole, "Pole", PrimitiveType.Cylinder, new Vector3(-0.5f, 0.76f, 0.12f), new Vector3(0.022f, 0.74f, 0.022f), Vector3.zero, m.Chrome);
-            P(pole, "BaseA", PrimitiveType.Cube, new Vector3(-0.5f, 0.03f, 0.12f), new Vector3(0.5f, 0.03f, 0.04f), new Vector3(0, 45, 0), m.Chrome);
-            P(pole, "BaseB", PrimitiveType.Cube, new Vector3(-0.5f, 0.03f, 0.12f), new Vector3(0.5f, 0.03f, 0.04f), new Vector3(0, -45, 0), m.Chrome);
+            P(pole, "BaseA", PrimitiveType.Cube, new Vector3(-0.5f, 0.034f, 0.12f), new Vector3(0.5f, 0.03f, 0.04f), new Vector3(0, 45, 0), m.Chrome);
+            P(pole, "BaseB", PrimitiveType.Cube, new Vector3(-0.5f, 0.0345f, 0.12f), new Vector3(0.5f, 0.03f, 0.04f), new Vector3(0, -45, 0), m.Chrome);
             P(pole, "Arm", PrimitiveType.Cylinder, new Vector3(-0.5f, 1.49f, 0.12f), new Vector3(0.01f, 0.07f, 0.01f), new Vector3(0, 0, 90), m.Chrome);
             P(pole, "Hook", PrimitiveType.Cube, new Vector3(-0.5f, 1.475f, 0.12f), new Vector3(0.006f, 0.03f, 0.006f), Vector3.zero, m.Chrome);
             var hook = B.Child(root.transform, "BagHook", new Vector3(-0.5f, 1.46f, 0.12f));
@@ -632,16 +644,18 @@ namespace Mowtow.EditorTools
             var disp = B.Child(root.transform, "FlowDisplay", dispPos);
             disp.rotation = Quaternion.LookRotation(dispPos - view);
             P(disp, "Box", PrimitiveType.Cube, new Vector3(0, 0, 0.02f), new Vector3(0.13f, 0.1f, 0.04f), Vector3.zero, m.Display);
-            P(disp, "Screen", PrimitiveType.Cube, new Vector3(0, 0.005f, -0.0005f), new Vector3(0.115f, 0.075f, 0.001f), Vector3.zero, B.Mat("M_PumpScreen", B.Hex("07100C"), 0.9f, 0f, B.Hex("0A2014")));
-            var display = Label(disp, "Readout", new Vector3(0, 0.005f, -0.0015f), Quaternion.identity, "", 0.42f, new Color(0.94f, 0.9f, 0.78f), new Vector2(0.11f, 0.075f));
+            P(disp, "Screen", PrimitiveType.Cube, new Vector3(0, 0.005f, -0.002f), new Vector3(0.115f, 0.075f, 0.001f), Vector3.zero, B.Mat("M_PumpScreen", B.Hex("07100C"), 0.9f, 0f, B.Hex("0A2014")));
+            // Devant la vitre (face avant de l'écran à z = -0,0025)
+            var display = Label(disp, "Readout", new Vector3(0, 0.005f, -0.004f), Quaternion.identity, "", 0.42f, new Color(0.94f, 0.9f, 0.78f), new Vector2(0.11f, 0.075f));
 
             P(root.transform, "Card", PrimitiveType.Cube, new Vector3(-0.74f, 0.771f, -0.1f), new Vector3(0.11f, 0.002f, 0.07f), new Vector3(0, 8, 0), m.Paper);
-            Label(root.transform, "Prescription", new Vector3(-0.74f, 0.7735f, -0.1f), Quaternion.Euler(90, 8, 0),
+            var prescription = Label(root.transform, "Prescription", new Vector3(-0.74f, 0.7735f, -0.1f), Quaternion.Euler(90, 8, 0),
                 "<b>PRESCRIPTION</b>\nNaCl 0,9 %\n<b>30 gouttes/min</b>", 0.1f, new Color(0.12f, 0.12f, 0.16f), new Vector2(0.1f, 0.06f));
 
             var st = Station<IVStation>(root, "Perfusion", view, look, a, bed.Sheet, bag.GetComponentInChildren<Renderer>());
             B.Set(st, "bag", bag);
             B.Set(st, "bagCollider", bagCol);
+            B.Set(st, "prescription", prescription);
             B.Set(st, "bagHook", hook);
             B.Set(st, "tubing", tubing.gameObject);
             B.Set(st, "roller", wheel);
@@ -696,9 +710,9 @@ namespace Mowtow.EditorTools
             var creases = new List<Transform>();
             for (int i = 0; i < 5; i++)
             {
-                var c = B.Child(bandage, $"Crease_{i}", new Vector3(-0.04f + i * 0.02f, 0.002f, 0));
+                var c = B.Child(bandage, $"Crease_{i}", new Vector3(-0.04f + i * 0.02f, 0.002f + (i % 2) * 0.0005f, 0));
                 P(c, "Strip", PrimitiveType.Cube, Vector3.zero, new Vector3(0.0205f, 0.003f, 0.038f), Vector3.zero, m.Bandage);
-                if (i >= 1 && i <= 3) P(c, "Gauze", PrimitiveType.Cube, new Vector3(0, -0.0012f, 0), new Vector3(0.0205f, 0.002f, 0.024f), Vector3.zero, m.Cotton);
+                if (i >= 1 && i <= 3) P(c, "Gauze", PrimitiveType.Cube, new Vector3(0, -0.0012f, 0), new Vector3(0.019f, 0.002f, 0.024f), Vector3.zero, m.Cotton);
                 creases.Add(c);
             }
             var bandCol = bandage.gameObject.AddComponent<BoxCollider>();
@@ -779,7 +793,7 @@ namespace Mowtow.EditorTools
             foreach (var c in new[] { new Vector2(-0.56f, -0.14f), new Vector2(0.56f, -0.14f), new Vector2(-0.56f, 0.38f), new Vector2(0.56f, 0.38f) })
                 P(desk, "Leg", PrimitiveType.Cube, new Vector3(c.x, 0.355f, c.y), new Vector3(0.04f, 0.71f, 0.04f), Vector3.zero, m.Wood);
             P(desk, "Back", PrimitiveType.Cube, new Vector3(0, 1.0f, 0.43f), new Vector3(1.2f, 0.5f, 0.02f), Vector3.zero, m.Wood, true);
-            P(desk, "Shelf", PrimitiveType.Cube, new Vector3(0, 1.1f, 0.36f), new Vector3(1.2f, 0.02f, 0.14f), Vector3.zero, m.Wood);
+            P(desk, "Shelf", PrimitiveType.Cube, new Vector3(0, 1.1f, 0.35f), new Vector3(1.18f, 0.02f, 0.14f), Vector3.zero, m.Wood);
             for (int i = 0; i < 6; i++)
                 P(desk, $"Box_{i}", PrimitiveType.Cube, new Vector3(-0.45f + i * 0.17f, 1.16f, 0.36f), new Vector3(0.12f, 0.1f, 0.08f), Vector3.zero, i % 2 == 0 ? m.PlasticWhite : m.Organizer);
 
@@ -804,20 +818,32 @@ namespace Mowtow.EditorTools
                 Label(org, $"Label_{names[i]}", new Vector3(x, 0.7515f, 0.05f), Quaternion.Euler(90, 0, 0), "<b>" + names[i] + "</b>", 0.2f, B.DirtyWhite, new Vector2(0.1f, 0.025f));
             }
 
-            // Coupelles de comprimés : 0 blanc, 1 rouge, 2 jaune
+            // Coupelles de comprimés, deux rangées : formes, tailles et couleurs bien distinctes
             var pills = new List<Pill>();
-            Material[] pm = { m.PillWhite, m.PillRed, m.PillYellow };
-            for (int k = 0; k < 3; k++)
+            var kinds = new (string name, string label, Material mat)[]
             {
-                var dishPos = new Vector3(-0.38f + k * 0.14f, 0.756f, 0.14f);
+                ("White", "BLANC", m.PillWhite), ("Red", "ROUGE", m.PillRed), ("Yellow", "JAUNE", m.PillYellow),
+                ("Blue", "BLEU", m.PillBlue), ("Green", "VERT", m.PillGreen), ("Orange", "ORANGE", m.PillOrange),
+            };
+            for (int k = 0; k < kinds.Length; k++)
+            {
+                var dishPos = new Vector3(-0.42f + (k % 3) * 0.13f, 0.756f, k < 3 ? 0.27f : 0.13f);
                 P(root.transform, $"Dish_{k}", PrimitiveType.Cylinder, dishPos, new Vector3(0.1f, 0.006f, 0.1f), Vector3.zero, m.PlasticWhite);
+                Label(root.transform, $"Dish_Label_{k}", dishPos + new Vector3(0f, -0.0015f, -0.058f), Quaternion.Euler(90, 0, 0), "<b>" + kinds[k].label + "</b>", 0.13f, new Color(0.12f, 0.12f, 0.16f), new Vector2(0.1f, 0.016f));
                 for (int i = 0; i < 4; i++)
                 {
-                    var off = new Vector3((i % 2 == 0 ? -1 : 1) * 0.017f, 0.009f, (i < 2 ? -1 : 1) * 0.016f);
-                    GameObject g;
-                    if (k == 0) g = P(root.transform, $"Pill_White_{i}", PrimitiveType.Cylinder, dishPos + off, new Vector3(0.016f, 0.003f, 0.016f), Vector3.zero, pm[k]);
-                    else if (k == 1) g = P(root.transform, $"Pill_Red_{i}", PrimitiveType.Capsule, dishPos + off, new Vector3(0.009f, 0.011f, 0.009f), new Vector3(0, 30 * i, 90), pm[k]);
-                    else g = P(root.transform, $"Pill_Yellow_{i}", PrimitiveType.Sphere, dishPos + off, Vector3.one * 0.011f, Vector3.zero, pm[k]);
+                    var off = new Vector3((i % 2 == 0 ? -1 : 1) * 0.018f, 0.009f, (i < 2 ? -1 : 1) * 0.017f);
+                    string n = $"Pill_{kinds[k].name}_{i}";
+                    Material mat = kinds[k].mat;
+                    GameObject g = k switch
+                    {
+                        0 => P(root.transform, n, PrimitiveType.Cylinder, dishPos + off, new Vector3(0.016f, 0.003f, 0.016f), Vector3.zero, mat),          // petit comprimé plat
+                        1 => P(root.transform, n, PrimitiveType.Capsule, dishPos + off, new Vector3(0.009f, 0.011f, 0.009f), new Vector3(0, 30 * i, 90), mat), // gélule
+                        2 => P(root.transform, n, PrimitiveType.Sphere, dishPos + off, Vector3.one * 0.01f, Vector3.zero, mat),                              // bille
+                        3 => P(root.transform, n, PrimitiveType.Cylinder, dishPos + off, new Vector3(0.026f, 0.005f, 0.018f), new Vector3(0, 25 * i, 0), mat),  // gros ovale
+                        4 => P(root.transform, n, PrimitiveType.Cube, dishPos + off, new Vector3(0.013f, 0.005f, 0.013f), new Vector3(0, 45, 0), mat),        // losange
+                        _ => P(root.transform, n, PrimitiveType.Capsule, dishPos + off, new Vector3(0.008f, 0.016f, 0.008f), new Vector3(0, -30 * i, 90), mat), // longue gélule
+                    };
                     var col = g.AddComponent<BoxCollider>();
                     Vector3 s = g.transform.localScale;
                     col.size = new Vector3(0.026f / s.x, 0.026f / s.y, 0.026f / s.z);
@@ -829,18 +855,19 @@ namespace Mowtow.EditorTools
                 }
             }
 
-            P(root.transform, "Prescription", PrimitiveType.Cube, new Vector3(-0.24f, 0.752f, -0.02f), new Vector3(0.26f, 0.002f, 0.14f), new Vector3(0, 4, 0), m.Paper);
-            Label(root.transform, "PrescriptionText", new Vector3(-0.24f, 0.7535f, -0.02f), Quaternion.Euler(90, 4, 0),
-                "<b>ORDONNANCE</b> — lit 7\nMatin : 1 blanc + 1 rouge\nMidi : 1 jaune\nSoir : 2 blancs",
-                0.17f, new Color(0.12f, 0.12f, 0.16f), new Vector2(0.25f, 0.13f));
+            P(root.transform, "Prescription", PrimitiveType.Cube, new Vector3(-0.23f, 0.752f, -0.08f), new Vector3(0.3f, 0.002f, 0.15f), new Vector3(0, 3, 0), m.Paper);
+            var prescription = Label(root.transform, "PrescriptionText", new Vector3(-0.23f, 0.7535f, -0.08f), Quaternion.Euler(90, 3, 0),
+                "<b>ORDONNANCE</b>", 0.15f, new Color(0.1f, 0.1f, 0.16f), new Vector2(0.28f, 0.14f));
+            prescription.alignment = TextAlignmentOptions.TopLeft;
 
-            var lampGo = B.Child(root.transform, "DeskLamp", new Vector3(-0.45f, 1.0f, 0.3f));
+            // Lampe à lumière neutre (une lumière trop chaude confond le blanc et le jaune)
+            var lampGo = B.Child(root.transform, "DeskLamp", new Vector3(0.48f, 1.0f, 0.3f));
             P(lampGo, "Shade", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.12f, 0.04f, 0.12f), new Vector3(20, 0, 0), m.Dark);
-            P(root.transform, "LampPole", PrimitiveType.Cylinder, new Vector3(-0.45f, 0.86f, 0.32f), new Vector3(0.015f, 0.12f, 0.015f), Vector3.zero, m.Chrome);
+            P(root.transform, "LampPole", PrimitiveType.Cylinder, new Vector3(0.48f, 0.86f, 0.32f), new Vector3(0.015f, 0.12f, 0.015f), Vector3.zero, m.Chrome);
             var light = B.Child(lampGo, "Light", new Vector3(0, -0.05f, 0)).gameObject.AddComponent<Light>();
             light.type = LightType.Point;
-            light.color = B.HeadlightWarm;
-            light.intensity = 0.7f;
+            light.color = new Color(1f, 0.96f, 0.9f);
+            light.intensity = 0.8f;
             light.range = 1.6f;
             light.shadows = LightShadows.Soft;
 
@@ -850,6 +877,7 @@ namespace Mowtow.EditorTools
             B.SetArray(st, "compartmentAnchors", anchors.Cast<Object>().ToArray());
             B.Set(st, "clinkClip", a.Clink);
             B.Set(st, "rattleClip", a.Rattle);
+            B.Set(st, "prescriptionText", prescription);
             return st;
         }
 

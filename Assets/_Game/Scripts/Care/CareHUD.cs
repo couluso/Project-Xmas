@@ -43,6 +43,7 @@ namespace Mowtow.Care
         private float cursorSize;
         private bool hover;
         private float stampTime = -1f;
+        private TMPro.TMP_Text stampText;
         private float failTime = -1f;
         private float flashAlpha;
         private float shiftPunch;
@@ -110,8 +111,10 @@ namespace Mowtow.Care
             hover = isHover;
         }
 
-        public void Success()
+        public void Success(string word = null)
         {
+            if (stampText == null && stamp != null) stampText = stamp.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (stampText != null) stampText.text = string.IsNullOrEmpty(word) ? "SOIN VALIDÉ" : word;
             stampTime = 0f;
             flashAlpha = 0.35f;
         }

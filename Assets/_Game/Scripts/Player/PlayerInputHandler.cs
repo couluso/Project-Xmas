@@ -27,7 +27,7 @@ namespace Mowtow.Player
         /// <summary>Curseur libre géré par un autre système (mini-jeux de soin) : on ne le verrouille plus au clic.</summary>
         public bool CursorFree { get; set; }
 
-        /// <summary>Un menu (calepin) gère Échap : on ne libère plus le curseur ici.</summary>
+        /// <summary>Un menu (téléphone) gère Échap : on ne libère plus le curseur ici.</summary>
         public static bool MenuHandlesEscape { get; set; }
 
         public Vector2 Move => Active ? Read(moveAction) : Vector2.zero;

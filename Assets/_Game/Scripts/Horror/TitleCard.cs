@@ -37,6 +37,31 @@ namespace Mowtow.Horror
             IsShowing = false;
         }
 
+        /// <summary>Carton qui reste affiché (fin provisoire du jeu).</summary>
+        public IEnumerator Hold(string titleText, string subtitleText, float fadeIn)
+        {
+            IsShowing = true;
+            if (title != null) title.text = titleText;
+            if (subtitle != null) subtitle.text = subtitleText;
+            yield return Fade(background, 1f, fadeIn);
+            yield return Fade(textGroup, 1f, 1.2f);
+        }
+
+        /// <summary>Fondu au noir, sans texte.</summary>
+        public IEnumerator FadeBlack(float time)
+        {
+            IsShowing = true;
+            yield return Fade(background, 1f, time);
+        }
+
+        /// <summary>Le noir se dissipe.</summary>
+        public IEnumerator FadeClear(float time)
+        {
+            yield return Fade(textGroup, 0f, 0.3f);
+            yield return Fade(background, 0f, time);
+            IsShowing = false;
+        }
+
         public void Hide()
         {
             StopAllCoroutines();

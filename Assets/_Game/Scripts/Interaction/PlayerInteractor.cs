@@ -13,6 +13,8 @@ namespace Mowtow.Interaction
         [SerializeField] private LayerMask mask = ~0;
 
         public Interactable Current { get; private set; }
+        /// <summary>Indication de l'objet regardé quand on ne peut pas interagir avec (« au bureau », « verrouillé »...).</summary>
+        public string Hint { get; private set; }
         public bool Locked { get; set; }
 
         public event Action<Interactable> TargetChanged;
@@ -21,12 +23,17 @@ namespace Mowtow.Interaction
         private void Update()
         {
             Interactable found = null;
+            Hint = null;
             // Le calque « Ignore Raycast » (zones de déclenchement) ne doit jamais masquer un objet
             int layers = mask & Physics.DefaultRaycastLayers;
             if (!Locked && Physics.SphereCast(transform.position, radius, transform.forward, out RaycastHit hit, range, layers, QueryTriggerInteraction.Collide))
             {
                 found = hit.collider.GetComponentInParent<Interactable>();
-                if (found != null && !found.CanInteract(this)) found = null;
+                if (found != null && !found.CanInteract(this))
+                {
+                    Hint = found.isActiveAndEnabled ? found.Hint(this) : null;
+                    found = null;
+                }
             }
 
             if (found != Current)

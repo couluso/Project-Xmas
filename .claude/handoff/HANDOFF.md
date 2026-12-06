@@ -1,156 +1,145 @@
-# Mowtow ticoun — passation de session (3 décembre 2026)
+# Mowtow ticoun — passation de session (7 décembre 2026)
 
-> **À Claude, sur le nouvel ordinateur :** lis ce fichier en entier, puis `Docs/GDD.md`.
-> **La prochaine instruction de l'utilisateur est : « Go J3 ».**
-> Ne refais pas J0–J2 : ils sont faits et vérifiés. Démarre directement J3.
+> **À Claude, sur l'autre poste :** lis ce fichier en entier, puis `Docs/GDD.md` (source de vérité du design et de ce qui est implémenté).
+> **État :** J0 à J4 (Nuit 1 jouable de bout en bout) sont faits. Cinq rondes d'ajustements après les tests de l'utilisateur.
+> La ronde 5 vient d'être livrée. **Attends la prochaine instruction de l'utilisateur.** Il voudra sans doute :
+> - faire tester la ronde 5 et remonter des ajustements ;
+> - ou faire la blessure aléatoire du pansement (seul point de la ronde 5 non traité) ;
+> - ou attaquer J5 (Nuits 2-3 + fin).
 
 Contenu de ce dossier :
 - `HANDOFF.md` : ce résumé. C'est la source principale, à lire en premier.
-- `memory/` : les mémoires persistantes de la session d'origine. Recopie-les dans le dossier mémoire du nouveau poste.
-- `conversation-2026-12-03.jsonl` : la transcription brute et complète (22 Mo). Ne la consulte que pour retrouver un détail précis, avec une recherche (`grep`), pas en la lisant en entier.
+- `memory/` : les mémoires persistantes à jour. Recopie-les dans le dossier mémoire du nouveau poste.
+- `conversation-2026-12-07.jsonl` : la transcription brute de la dernière session (rondes 3 à 5, environ 44 Mo).
+  Ne la consulte que pour retrouver un détail précis, avec `grep`. Ne la lis pas en entier.
+- `conversation-2026-12-03.jsonl` : la transcription des jalons J0 à J2 (ancienne).
 
 ---
 
 ## 1. Le projet
 
-- **Jeu** : « Mowtow ticoun », FPS narratif d'horreur psychologique pour PC, sous Unity **6000.6.0f1**, URP 17.6 et Input System 1.20.
-- **Destinataire** : un cadeau de Noël surprise de l'utilisateur pour sa copine. Échéance : 24-25 décembre 2026.
-- **Ce qu'elle aime** : les motos, l'horreur psychologique et visuellement dérangeante, la médecine (elle veut devenir infirmière).
-- **Style** : low poly assez réaliste, façon *Fears to Fathom*. Le **juice**, les visuels et le son sont prioritaires.
-- **Concept retenu : A, « Garde de nuit »**.
-  - Une étudiante infirmière va en moto à une clinique de nuit, pendant 3 nuits.
+- **Jeu** : « Mowtow ticoun », FPS narratif d'horreur psychologique pour PC, sous Unity **6000.6.0f1**, URP et Input System.
+- **Destinataire** : un cadeau de Noël surprise de l'utilisateur pour sa copine. Échéance : **24-25 décembre 2026**.
+- **Ce qu'elle aime** : les motos, l'horreur psychologique et dérangeante, la médecine (elle veut devenir infirmière).
+- **Style** : low poly assez réaliste, façon *Fears to Fathom*. Le juice, les visuels et le son sont prioritaires.
+- **Concept « Garde de nuit »** : une étudiante infirmière va en moto à une clinique de nuit, sur 3 nuits.
   - Le twist : la patiente du lit 7, c'est elle, dans le coma après un accident de moto.
   - La fin est tendre, avec un message de Noël.
-- **Design complet** : `Docs/GDD.md` (piliers, nuits, mécaniques, palette, jalons).
-- **Crédits** : `Docs/CREDITS.md`. Le modèle « 2015 YAMAHA YZF-R6 » de dragos12_ (Sketchfab) est sous licence **CC-BY-4.0** et doit rester crédité.
+- **Crédits obligatoires** (`Docs/CREDITS.md`) :
+  - le modèle Sketchfab « 2015 YAMAHA YZF-R6 » de dragos12_ (CC-BY-4.0) ;
+  - les scans Renderpeople (CC-BY) des patientes Claudia et Carla ;
+  - les sons Freesound CC0.
 
 ## 2. Règles de l'utilisateur (impératives)
 
-1. **Ne jamais toucher à git ni à GitHub** : pas d'init, de commit, de push ni de remote. L'utilisateur gère les deux.
-2. **Pas de script unique qui instancie tout dans la scène.** Les GameObjects sont présents dans la scène et en prefabs, réglables dans l'Inspector.
-   - On procède avec des **builders éditeur** (menu `Mowtow/Builders/...`). Ils génèrent prefabs, matériaux, sons et scènes une seule fois.
-   - Le résultat est fait de prefabs et d'objets de scène normaux.
+1. **Ne jamais toucher à git ni à GitHub** : pas de commit, de push ni de remote. L'utilisateur gère les deux.
+2. **Pas de script unique qui instancie tout.** Les objets vivent dans la scène et en prefabs, réglables dans l'Inspector.
+   Ils sont générés par des **builders éditeur** (menu `Mowtow/Builders/...`).
 3. **Développement par jalons.** L'utilisateur valide les choix de design avant qu'on les construise.
-4. **Langue** : l'utilisateur écrit en français. Réponds en français, et rédige textes de jeu et commentaires de code en français.
+4. **Langue** : réponds en français. Textes du jeu et commentaires de code en français.
+5. **Téléchargements** : demander l'autorisation à chaque fois. Ne jamais saisir de mot de passe ni de jeton.
+6. **Moto** : elle reste **noire**. Le prefab garde le nom `YamahaR7` même si c'est le modèle R6. L'inclinaison doit rester douce.
 
-## 3. Préférences exprimées
-
-- **Moto** : elle doit être **noire**.
-  - L'inclinaison doit être **douce**. C'est l'animation de bascule qui était « trop violente », pas la vitesse de rotation.
-  - Réglage actuel : SmoothDamp, 0,45 s, 55 °/s max, 38° max. La caméra est adoucie aussi.
-- **Modèle** : l'utilisateur a demandé une R7, puis a fourni le GLB de la **R6** et dit « intègre la R6 ».
-  - Le prefab s'appelle toujours `YamahaR7.prefab`, pour garder les références.
-  - Si le GLB manque, le builder reconstruit la moto en primitives.
-- **Soins** : il a choisi « peaufiner les soins » avant J3. C'est fait (voir 4.4).
-
-## 4. État d'avancement
+## 3. Avancement
 
 | Jalon | État | Où |
 |---|---|---|
 | J0 Fondations | ✅ | `Editor/MowtowJ0Builder.cs`, scène `Sandbox` |
-| J1 Moto | ✅ | `Editor/MowtowJ1Builder.cs`, scène `RoadTest` |
-| J2 Soins (5 mini-jeux) + finition | ✅ | `Editor/MowtowJ2Builder.cs`, scène `CareTest` |
-| **J3 Horreur** | ⏭️ **prochaine étape** | — |
-| J4 Nuit 1 complète (vertical slice) | à faire | |
-| J5 Nuits 2-3 + fin | à faire | |
+| J1 Moto | ✅ | `MowtowJ1Builder.cs`, scène `RoadTest` |
+| J2 Soins (5 mini-jeux) | ✅ | `MowtowJ2Builder.cs`, scène `CareTest` |
+| J3 Horreur (stress, événements, portes, moniteur) | ✅ | `MowtowJ3Builder.cs`, scène `HorrorTest` |
+| J4 Nuit 1 complète + 5 rondes d'ajustements | ✅ | `MowtowJ4Builder.cs`, scène **`Night01`** |
+| J5 Nuits 2-3 + fin | ⏭️ à faire | `Night02` n'existe pas encore : le carton « NUIT 2 » affiche « À suivre... » |
 | J6 Shell & polish (menu, options, sauvegarde, crédits, build) | à faire | |
 
-Tous les chemins ci-dessous sont relatifs à `Assets/_Game/`.
+Tous les chemins sont relatifs à `Assets/_Game/`. Le détail de chaque système est dans `Docs/GDD.md`.
 
-### 4.1 J0 : fondations
-- **Joueur** (`Scripts/Player/`)
-  - Scripts : `PlayerInputHandler`, `FirstPersonController`, `FirstPersonLook`.
-  - `PlayerInputHandler.CursorFree` sert aux soins : le curseur n'est alors plus reverrouillé au clic.
-- **Juice** (`Scripts/Feel/`)
-  - Scripts : `HeadBob`, `CameraSway`, `CameraShaker` (statique `ShakeAll(amount)`), `FovKick` (`ExternalOffset`, `Punch`) et `PunchScale`.
-- **Interaction** (`Scripts/Interaction/`)
-  - `Interactable` est une classe abstraite. Elle expose `Prompt`, `CanInteract`, `OnInteract` et `SetInteractable`.
-  - Autres scripts : `PlayerInteractor` (sphere cast depuis la caméra, propriété `Locked`), `InteractableHighlight` (gère `_BaseColor` et `baseColorFactor` glTF), `SimpleInteractable` et `LightSwitch`.
-- **Monde, UI, audio**
-  - Scripts : `World/NeonLight` (champ `flickerAmount`), `UI/InteractionHUD`, `UI/ScreenFader` (`FadeTo`), `Audio/FootstepAudio` et `SurfaceData`.
-- **Rendu**
-  - Une Renderer Feature plein écran « RetroScreen » applique le shader VHS `Art/Shaders/RetroScreen.shader`.
-    - Effets : pixellisation, dither, aberration, scanlines, wobble.
-    - Le paramètre `_Distortion` est prévu pour le stress.
-  - S'y ajoutent un profil Volume global (`MowtowJ0Builder.BuildVolumeProfile()`) et un brouillard ExponentialSquared.
-- **Palette** (constantes publiques de `MowtowJ0Builder`) : `NightTeal #0E1A24`, `ClinicNeon #B8D8C0`, `DirtyWhite #D9D4C7`, `DarkBlood #7A1414`, `HeadlightWarm #FFD27A`, `YamahaBlue #1E3FAF`.
-- **Helpers internes réutilisables** de `MowtowJ0Builder` : `Child`, `Box`, `SavePrefab`, `Set`, `SetArray`, `Hex`, `Mat`, `ConfigureClip`.
-- **Sons placeholder** : synthétisés en WAV par `Editor/MowtowAudioSynth.cs` (`WriteWav`, `Rate = 44100`).
+### 3.1 Déroulé de la Nuit 1 (`Night01`)
+1. Maison, puis la moto dans la cour.
+2. Route d'environ 1,3 km. La silhouette au bord de la route (`WatcherEvent`) arrive en chemin.
+3. **Clinique des Pains**.
+   - Freinage assisté au parking.
+   - Admissions à l'accueil (dossier contre carte d'identité, tampons, tableau blanc).
+4. Soins tirés au hasard dans les chambres. Le téléphone tient lieu de carnet et de pause.
+5. Fin de garde, retour en moto avec fondu sur une zone de la route.
+6. Retour à la maison : dormir sur le canapé, réveil, carton « NUIT 2 ».
 
-### 4.2 J1 : moto
-- **Scripts** (`Scripts/Vehicles/`)
-  - `MotorcycleController` gère la physique arcade.
-    - Boîte 6 vitesses automatique et inclinaison `atan(v·ω/g)`.
-    - Os du modèle pilotés via `steerAxis` / `wheelSpinAxis`, avec rotations de base mémorisées.
-  - Autres scripts : `BikeInput`, `BikeCamera`, `MotorcycleRider` (`Mount`/`Dismount`), `BikeMountInteractable`, `EngineAudio`, `BikeDashboard`, `BikeEffects`, `BikeCrashHandler` et `GaugeNeedle`.
-- **Route** : `World/RoadPath` génère une route en spline Catmull-Rom. Ses rails ont des colliders épais invisibles.
-- **Modèle R6** : `Art/Models/Source/R6/Yamaha_R6_2015.glb`, importé avec glTFast (`com.unity.cloud.gltfast` 6.21).
-  - Livrée repeinte en noir, rétros assombris.
-  - Les os pilotés sont `BONE_HANDLE_47`, `BONE_F_VIS_WHEEL_40`, `BONE_B_VIS_WHEEL_25` et `BONE_RPM_NEEDLE_49`.
-- **Sons** : `Editor/MowtowBikeSynth.cs` (moteur bicylindre à 270°, vent, frottement, etc.).
-- **Non vérifié visuellement** : le sens de rotation des roues et le sens de balayage de l'aiguille.
+### 3.2 Ronde 3 (6-7 décembre)
+- **Variantes d'apparence** (`PatientLook`) : 5 par modèle. Il n'existe que 2 modèles, Claudia et Carla.
+- **Drap drapé** : maillage généré par `Editor/MowtowSheetBuilder.cs`.
+- **Téléphone** (`Scripts/Night/Phone.cs`) : il remplace le carnet, avec 4 applis :
+  - Patients ;
+  - Nuit ;
+  - Messages : `Receive(contact, texte, deMoi)` ou `PhoneMessageEvent`. L'utilisateur prévoit des SMS scénarisés plus tard ;
+  - Réglages : sert de pause.
+- **Fin de nuit** : `SleepSpot` / `SleepEvent`.
 
-### 4.3 J2 : soins (`Scripts/Care/`, prefabs dans `Prefabs/Care/Care_*.prefab`)
-- **`CareStation`** est la classe abstraite, dérivée d'`Interactable`.
-  - À l'interaction, la caméra glisse vers `viewPoint` et le joueur est figé.
-  - La souris devient un curseur dessiné par le HUD. Clic droit ou Échap pour quitter.
-  - Helpers fournis : `MouseRay`, `MouseOver`, `MouseOnPlane`, `SetHover`, `Step`, `Instruction`, `Progress`, `Fail`, `Complete`, `Fly`, `LockExit` et `CanGlow`.
-  - Événement : `Completed`.
-- **Les 5 postes**
-  - `VitalsStation` : brassard, poire, valve, battements de Korotkoff, tension « TA 12/8 ».
-  - `InjectionStation` : viser la veine au pli du coude (curseur vert), ralenti à la piqûre, piston.
-  - `IVStation` : poche, molette jusqu'à 30 gouttes/min.
-  - `DressingStation` : frotter la plaie (mousse), pansement à lisser pli par pli.
-  - `PillStation` + `Pill` : pilulier Matin / Midi / Soir, ordonnance « lit 7 ».
-- **Autres scripts**
-  - `CareHUD` : consigne, « ÉTAPE n / N », barre de progression, curseur, tampon « SOIN VALIDÉ », erreurs, « GARDE n / 5 ».
-  - `ShiftTracker` : expose l'UnityEvent `onShiftComplete`, **pas encore branché**. À relier en J3/J4.
-  - `PatientBreathing` : respiration sous le drap, tête et main.
-    - Propriétés **`RateMultiplier`** et **`Stillness`** prévues pour les événements d'horreur de J3.
-- **Sons** : `Editor/MowtowCareSynth.cs`.
-- **Scène de test** : `Scenes/CareTest.unity`, une salle avec 4 lits, un bureau, des néons (dont un qui clignote) et un moniteur cardiaque.
-- **Tests** : les 5 soins ont été joués de bout en bout en Play mode avec une souris simulée.
-- **Difficulté** : pas encore calibrée à la vraie souris (tolérance sur la veine, quantité de frottement, etc.).
+### 3.3 Ronde 4 (7 décembre)
+- La silhouette détale plus vite.
+- Les dossiers patients n'apparaissent dans le téléphone qu'à l'arrivée.
+- `ClinicParking` remet la moto garée, tournée vers la route, à la première patiente prise en charge.
+- Les patientes peuvent rejoindre leur chambre pendant qu'on écrit au tableau.
+- Le collider du drap est supprimé : il bloquait la seringue.
 
-## 5. Piloter Unity depuis Claude
+### 3.4 Ronde 5 (7 décembre, la dernière)
+- **Tableau blanc** : `CareStation.MouseRay` ignore la capsule du joueur. Avant, on ne pouvait cliquer que sur les bords.
+- **Moto** : le freinage assisté commence en franchissant `Entree_Freinage`, ou plus tôt si l'arrivée est trop rapide.
+  - La joueuse garde la direction.
+  - Le code est dans `MotorcycleController.Assisted`, `AssistBrake` et `AssistThrottle`.
+- **Perfusion** :
+  - l'afficheur du débit est réparé ;
+  - le débit visé est aléatoire, entre 18 et 45 gouttes/min (`IVStation.randomRate`) ;
+  - il est écrit sur la fiche de prescription.
+- **Drap** : tout le bras de soin repose dessus. La retombée le long du flanc passe hors du corps (`MaxFilter`), et le matériau est double face.
+  - Vérifié en rendu pour Claudia et Carla.
+- **Plaquettes murales** `Plaquette_<salle>` à côté des portes. Elles remplacent les pancartes au-dessus des portes.
+- **Renommage** : la clinique s'appelle « Clinique des Pains ».
+- **Étage** : la Salle 9 est au fond, la Chambre 5 devant l'ascenseur.
+- **Silhouette** : on la regarde environ 0,3 s, puis des bruits de pas dans les fourrés quand elle s'enfuit.
+- **Retour** : le fondu se déclenche dans la zone `Zone_Fondu_Retour`, à environ 85 % de la route. `rideDuration` vaut 45 s et sert de secours.
+- **Non testé à la main** : clic au tableau, freinage assisté, zone de fondu. La reconstruction est complète et le mode Play ne lève aucune erreur.
+- **Non fait** : la **position aléatoire de la blessure du pansement**. L'utilisateur avait dit « si possible ».
+  - Il faut plusieurs variantes de position : texture de plaie, saleté (`WoundDirt`), `WoundCenter`, `WoundCollider`.
+  - La plaie est dans `MowtowPatientBuilder` et `MowtowJ2Builder` (`DressingStation`).
 
-- On utilise la CLI Unity (package `com.unity.pipeline`). Le skill `using-unity`, sous `.claude/skills`, contient la référence `unity-cli`.
+## 4. Piloter Unity depuis Claude
+
+- On utilise la CLI Unity (package `com.unity.pipeline`). Les skills `using-unity` et `unity-pipeline` sont disponibles.
   ```bash
   U="unity command --caller plugin --skill unity-cli --project-path ."
-  $U script recompile ; unity status --until-ready --project-path .
-  $U script eval -- --code 'Mowtow.EditorTools.MowtowJ2Builder.Build(true); "ok"'   # true = reconstruit aussi la scène
+  $U script eval --timeout 600 -- --code 'Mowtow.EditorTools.MowtowJ2Builder.Build(true); return "ok";'
+  $U script eval --timeout 120 -- --file chemin/script.cs     # scripts plus longs
   $U editor.playmode start / stop
-  $U capture game_view -- --output-path <png>
-  $U console get -- --since <cursor> --level error
+  $U console get -- --level error --tail 10
   ```
-- **Sortie de `eval`** : lire avec `head -1`, la dernière ligne est vide.
-- **Après une recompilation** : la CLI peut perdre l'instance quelques secondes. Attendre avec `unity status --until-ready`.
-- **Bruit de console à ignorer** : « Event in buffer is already marked as handled » vient de l'Input System.
+- **Espace de noms des builders** : `Mowtow.EditorTools` (par exemple `Mowtow.EditorTools.MowtowJ4Builder.Build()`).
+- **Après une modification de script** :
+  1. Lancer `AssetDatabase.Refresh()`, puis attendre environ 40 s.
+  2. Vérifier `"compilationFailed":false` dans la sortie de `console get`.
+  3. **Si la compilation échoue, les builders tournent avec l'ancien code sans prévenir.**
+- **Ordre de reconstruction complète** :
+  1. `MowtowPatientBuilder.BuildAll()` (seulement si les corps changent) ;
+  2. `MowtowJ2Builder.Build(true)` ;
+  3. `MowtowJ3Builder.Build(true)` ;
+  4. `MowtowJ4Builder.Build()`.
+- **Pour ne refaire que les lits** : `MowtowJ2Builder.BuildPatientBed("Claudia")` et `BuildPatientBed("Carla")`. Les lits de la scène suivent le prefab.
+- **Bruit de console à ignorer** : les erreurs Burst « Can't find file \\.\pipe\unity-burst... » sont sans conséquence.
+- **Filtrer les sorties** : retirer les lignes « hint » avec `grep -v hint`.
+- **Contrôle visuel** : créer une `Camera` temporaire avec une `RenderTexture`, puis `cam.Render()` et `EncodeToPNG` dans `Temp/`. On combine les images avec PIL (python est disponible sur ce poste).
 - **Simuler la souris en Play mode** :
-  - Mettre temporairement `InputSystem.settings.editorInputBehaviorInPlayMode = AllDeviceInputAlwaysGoesToGameView`.
-  - Remplacer la vraie souris par une souris virtuelle (`InputSystem.AddDevice<Mouse>("TestMouse")` puis `MakeCurrent`, en désactivant la vraie).
-  - Envoyer `QueueStateEvent` avec appui et relâchement **dans des frames séparées**.
-  - Le delta doit être fourni explicitement.
-  - **Tout restaurer ensuite.**
-- **Clavier simulé** : `InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.W, Key.D))` avec `Cursor.lockState = Locked`.
-- **Pas de node ni de python** sur le poste d'origine. Utiliser PowerShell ou Bash, mais les scripts `.ps1` sont bloqués par la politique d'exécution.
+  1. Mettre temporairement `InputSystem.settings.editorInputBehaviorInPlayMode = AllDeviceInputAlwaysGoesToGameView`.
+  2. Envoyer l'appui et le relâchement dans des frames séparées.
+  3. Tout restaurer ensuite.
+- **Performances** : garder les nouvelles lumières sans ombres, ou laisser `LightBudget` gérer : seules les 3 plus proches projettent des ombres.
+- **Pièces mobiles** (portes, ascenseur) : elles doivent être **non statiques**, sinon le static batching les fige.
 
-## 6. Prochaine étape : J3 Horreur (« Go J3 »)
+## 5. Reprendre sur l'autre poste
 
-D'après le GDD, à proposer et construire :
-- **Déclencheurs** : `TriggerZone` et des composants `HorrorEvent` posés dans la scène, sans spawner global.
-  - Exemples d'événements : une porte qui se referme, un néon qui meurt, un bip cardiaque désynchronisé, une patiente qui se fige (`PatientBreathing.Stillness`), une respiration qui s'emballe.
-- **Stress** : une valeur 0→1, cachée au joueur.
-  - Elle pilote le post-process (vignette, aberration, grain, distorsion de l'objectif, désaturation et `_Distortion` du shader RetroScreen), un acouphène et la respiration.
-- **Lumières** : néons qui clignotent et vacillent.
-- **Brancher la garde** : relier `ShiftTracker.onShiftComplete` à un événement de fin de garde.
-- **Test** : une scène de test ou un ajout à `CareTest` pour essayer les événements.
-- Comme pour J0–J2, passer par un `Editor/MowtowJ3Builder.cs` qui produit prefabs et scène. Vérifier ensuite en Play mode avec des captures.
-
-## 7. Reprendre sur le nouvel ordinateur
-
-1. **Ouvrir le projet dans Unity 6000.6.0f1.** Les packages `com.unity.pipeline` et `com.unity.cloud.gltfast` sont dans le manifest.
-2. **Recopier les mémoires.** Copier les fichiers de `.claude/handoff/memory/` dans le dossier mémoire de Claude Code pour ce projet sur le nouveau poste : `~/.claude/projects/<chemin-du-projet-encodé>/memory/`.
-3. **(Optionnel) Reprendre la conversation brute.** Copier `conversation-2026-12-03.jsonl` dans `~/.claude/projects/<chemin-du-projet-encodé>/`, puis lancer `claude --resume`.
-   - Le nom du dossier encode le chemin du projet. Il change si le projet n'est pas au même emplacement.
-4. **Ou plus simplement** : ouvrir une nouvelle session et dire « Lis `.claude/handoff/HANDOFF.md` et continue : Go J3 ».
+1. **Récupérer le projet.** L'utilisateur s'en charge via git.
+   - De nombreux fichiers sont modifiés depuis le dernier commit `e91639b`. Ils doivent avoir été commités ou copiés.
+   - Le dossier `Library/` n'a pas besoin d'être copié.
+2. **Ouvrir le projet dans Unity 6000.6.0f1** et laisser l'import se terminer.
+3. **Recopier les mémoires.** Copier `.claude/handoff/memory/*` dans `~/.claude/projects/<chemin-du-projet-encodé>/memory/`.
+   - Le nom du dossier encode le chemin du projet. Sur ce poste, c'est `G---Projets-Project-Xmas` pour `G:\_Projets\Project-Xmas`.
+4. **Option : reprendre la conversation brute.** Copier `conversation-2026-12-07.jsonl` dans `~/.claude/projects/<chemin-encodé>/`, puis lancer `claude --resume`.
+5. **Ou plus simplement** : ouvrir une nouvelle session et dire « Lis `.claude/handoff/HANDOFF.md` et reprends ».

@@ -19,6 +19,9 @@ namespace Mowtow.Interaction
 
         public virtual bool CanInteract(PlayerInteractor interactor) => interactable && isActiveAndEnabled;
 
+        /// <summary>Indication affichée quand on regarde l'objet sans pouvoir interagir (null = rien).</summary>
+        public virtual string Hint(PlayerInteractor interactor) => null;
+
         public void SetInteractable(bool value) => interactable = value;
 
         public void SetFocused(bool focused)

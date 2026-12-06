@@ -58,6 +58,7 @@ namespace Mowtow.UI
             float k = 1f - Mathf.Exp(-speed * dt);
             Interactable current = interactor != null ? interactor.Current : null;
             bool focused = current != null;
+            string hint = !focused && interactor != null ? interactor.Hint : null;
 
             punch = Mathf.Lerp(punch, 0f, k);
             size = Mathf.Lerp(size, focused ? focusSize : idleSize, k);
@@ -72,13 +73,15 @@ namespace Mowtow.UI
 
             if (promptGroup != null)
             {
-                promptGroup.alpha = Mathf.Lerp(promptGroup.alpha, focused ? 1f : 0f, k);
+                promptGroup.alpha = Mathf.Lerp(promptGroup.alpha, focused ? 1f : hint != null ? 0.75f : 0f, k);
                 if (promptRect != null)
                     promptRect.anchoredPosition = promptBasePos + Vector2.down * ((1f - promptGroup.alpha) * promptSlide);
             }
 
             if (focused && promptLabel != null)
                 promptLabel.text = $"<size=80%><b>[{keyHint}]</b></size>  {current.Prompt}";
+            else if (hint != null && promptLabel != null)
+                promptLabel.text = $"<i>{hint}</i>";
         }
     }
 }
