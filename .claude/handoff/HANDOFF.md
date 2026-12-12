@@ -1,16 +1,18 @@
-# Mowtow ticoun — passation de session (7 décembre 2026)
+# Mowtow ticoun — passation de session (13 décembre 2026)
 
 > **À Claude, sur l'autre poste :** lis ce fichier en entier, puis `Docs/GDD.md` (source de vérité du design et de ce qui est implémenté).
-> **État :** J0 à J4 (Nuit 1 jouable de bout en bout) sont faits. Cinq rondes d'ajustements après les tests de l'utilisateur.
-> La ronde 5 vient d'être livrée. **Attends la prochaine instruction de l'utilisateur.** Il voudra sans doute :
-> - faire tester la ronde 5 et remonter des ajustements ;
-> - ou faire la blessure aléatoire du pansement (seul point de la ronde 5 non traité) ;
-> - ou attaquer J5 (Nuits 2-3 + fin).
+> **État :** J0 à J4 (Nuit 1 jouable de bout en bout) sont faits, avec cinq rondes d'ajustements.
+> Le 13 décembre, l'appartement de départ a été refait d'après le prefab de référence de l'utilisateur, avec une ronde de retouches (section 3.5).
+> **Attends la prochaine instruction de l'utilisateur.** D'après son dernier commit (`e803fd2`), la suite prévue est de
+> « commencer la vraie mise en scène ». Autres pistes :
+> - de nouveaux ajustements de l'appartement après son test ;
+> - la blessure aléatoire du pansement ;
+> - J5 (Nuits 2-3 + fin).
 
 Contenu de ce dossier :
 - `HANDOFF.md` : ce résumé. C'est la source principale, à lire en premier.
 - `memory/` : les mémoires persistantes à jour. Recopie-les dans le dossier mémoire du nouveau poste.
-- `conversation-2026-12-07.jsonl` : la transcription brute de la dernière session (rondes 3 à 5, environ 44 Mo).
+- `conversation-2026-12-13.jsonl` : la transcription brute de la dernière session (rondes 3 à 5 et appartement, environ 48 Mo).
   Ne la consulte que pour retrouver un détail précis, avec `grep`. Ne la lis pas en entier.
 - `conversation-2026-12-03.jsonl` : la transcription des jalons J0 à J2 (ancienne).
 
@@ -55,14 +57,14 @@ Contenu de ce dossier :
 Tous les chemins sont relatifs à `Assets/_Game/`. Le détail de chaque système est dans `Docs/GDD.md`.
 
 ### 3.1 Déroulé de la Nuit 1 (`Night01`)
-1. Maison, puis la moto dans la cour.
+1. Appartement 3B au 3e étage, couloir aux néons, ascenseur, hall, puis la moto garée devant l'immeuble.
 2. Route d'environ 1,3 km. La silhouette au bord de la route (`WatcherEvent`) arrive en chemin.
 3. **Clinique des Pains**.
    - Freinage assisté au parking.
    - Admissions à l'accueil (dossier contre carte d'identité, tampons, tableau blanc).
 4. Soins tirés au hasard dans les chambres. Le téléphone tient lieu de carnet et de pause.
 5. Fin de garde, retour en moto avec fondu sur une zone de la route.
-6. Retour à la maison : dormir sur le canapé, réveil, carton « NUIT 2 ».
+6. Retour à l'appartement : dormir dans le lit mezzanine ou sur le canapé, réveil, carton « NUIT 2 ».
 
 ### 3.2 Ronde 3 (6-7 décembre)
 - **Variantes d'apparence** (`PatientLook`) : 5 par modèle. Il n'existe que 2 modèles, Claudia et Carla.
@@ -81,7 +83,7 @@ Tous les chemins sont relatifs à `Assets/_Game/`. Le détail de chaque système
 - Les patientes peuvent rejoindre leur chambre pendant qu'on écrit au tableau.
 - Le collider du drap est supprimé : il bloquait la seringue.
 
-### 3.4 Ronde 5 (7 décembre, la dernière)
+### 3.4 Ronde 5 (7 décembre)
 - **Tableau blanc** : `CareStation.MouseRay` ignore la capsule du joueur. Avant, on ne pouvait cliquer que sur les bords.
 - **Moto** : le freinage assisté commence en franchissant `Entree_Freinage`, ou plus tôt si l'arrivée est trop rapide.
   - La joueuse garde la direction.
@@ -101,6 +103,31 @@ Tous les chemins sont relatifs à `Assets/_Game/`. Le détail de chaque système
 - **Non fait** : la **position aléatoire de la blessure du pansement**. L'utilisateur avait dit « si possible ».
   - Il faut plusieurs variantes de position : texture de plaie, saleté (`WoundDirt`), `WoundCenter`, `WoundCollider`.
   - La plaie est dans `MowtowPatientBuilder` et `MowtowJ2Builder` (`DressingStation`).
+
+### 3.5 Appartement et immeuble (13 décembre, le plus récent)
+- **Référence** : l'utilisateur a fourni `Assets/_PREFABS/Appartment.prefab`.
+  - Il ne donne que les positions approximatives, environ deux fois trop grand.
+  - On le garde tel quel, sans le modifier.
+- **Code** : `Editor/MowtowJ4Apartment.cs`, un `partial` de `MowtowJ4Builder`. L'ancienne maison (`BuildHouse`) a été supprimée.
+  - Il construit l'objet `Immeuble` : façades sur 4 niveaux, appartement 3B au 3e étage (y = 9), couloir du 3e, ascenseur, hall et rue.
+- **Appartement** : positions du prefab à l'échelle 0,6.
+  - Salle de bain : baignoire sur toute la longueur, rideau, grille à produits.
+  - Lit mezzanine (plancher à 1,55 m, matelas sur toute la planche, échelle) au-dessus d'un canapé-lit profond.
+  - Bureau tourné vers la pièce. L'écran de l'ordinateur n'éclaire que côté clavier.
+  - Table avec une chaise à chaque bout, télé au mur au-dessus de la table.
+  - Cuisine en L (placards et frigo qui s'ouvrent, pile de vaisselle).
+  - Console d'entrée (tiroir avec les clés), affiches.
+- **Couloir** :
+  - néons, dont un qui grésille ;
+  - 6 portes de voisins verrouillées par `LockAtStart` ;
+  - lumière sous la porte du 3F.
+- **Ascenseur** : `Lift(...)` est la version généralisée de l'ascenseur de la clinique, dont le comportement ne change pas. Arrêts RDC et 3e.
+  - Testé en Play : appel, trajet, arrivée portes ouvertes.
+- **Hall** : boîtes aux lettres, escalier condamné, panneau SORTIE.
+- **Dehors** : auvent, interphone, lampadaire.
+- **La route** démarre maintenant devant l'immeuble, au point (11, 0, 19,5).
+- **Fin de nuit** : on peut dormir sur le lit ou sur le canapé (deux `SleepSpot`). L'objectif s'appelle « Aller dormir (lit ou canapé) ».
+- **Non joué à la main** par Claude. Vérifié par des rendus et des tests simulés.
 
 ## 4. Piloter Unity depuis Claude
 
@@ -136,10 +163,11 @@ Tous les chemins sont relatifs à `Assets/_Game/`. Le détail de chaque système
 ## 5. Reprendre sur l'autre poste
 
 1. **Récupérer le projet.** L'utilisateur s'en charge via git.
-   - De nombreux fichiers sont modifiés depuis le dernier commit `e91639b`. Ils doivent avoir été commités ou copiés.
+   - Dernier commit connu : `e803fd2`. Le travail sur l'appartement (13 décembre) n'est pas commité : `MowtowJ4Apartment.cs`, `MowtowJ4Builder.cs`, `Night01`, le GDD, `Assets/_PREFABS/` et les nouveaux matériaux.
+     L'utilisateur doit le commiter ou le copier avant de changer de poste.
    - Le dossier `Library/` n'a pas besoin d'être copié.
 2. **Ouvrir le projet dans Unity 6000.6.0f1** et laisser l'import se terminer.
 3. **Recopier les mémoires.** Copier `.claude/handoff/memory/*` dans `~/.claude/projects/<chemin-du-projet-encodé>/memory/`.
    - Le nom du dossier encode le chemin du projet. Sur ce poste, c'est `G---Projets-Project-Xmas` pour `G:\_Projets\Project-Xmas`.
-4. **Option : reprendre la conversation brute.** Copier `conversation-2026-12-07.jsonl` dans `~/.claude/projects/<chemin-encodé>/`, puis lancer `claude --resume`.
+4. **Option : reprendre la conversation brute.** Copier `conversation-2026-12-13.jsonl` dans `~/.claude/projects/<chemin-encodé>/`, puis lancer `claude --resume`.
 5. **Ou plus simplement** : ouvrir une nouvelle session et dire « Lis `.claude/handoff/HANDOFF.md` et reprends ».

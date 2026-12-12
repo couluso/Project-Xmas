@@ -30,12 +30,12 @@ namespace Mowtow.EditorTools
 {
     /// <summary>
     /// Jalon J4 : la Nuit 1 complète dans une seule scène (Night01).
-    /// Maison (salon/cuisine en désordre) → cour avec la R7 → route de campagne (une silhouette) → clinique :
+    /// Appartement 3B (couloir, ascenseur, hall) → la R7 garée devant l'immeuble → route de campagne (une silhouette) → clinique :
     /// hall, couloir, 3 chambres dont les soins sont tirés au hasard → réveil en fin de service → retour à moto → fondu.
     /// Tout est posé dans la scène (GameObjects et prefabs réglables dans l'Inspector).
     /// Repère : +Z vers le nord. La maison est à l'origine, la clinique au bout de la route.
     /// </summary>
-    public static class MowtowJ4Builder
+    public static partial class MowtowJ4Builder
     {
         private const string Root = "Assets/_Game";
         private const string AudioDir = Root + "/Audio/Placeholder/Night";
@@ -1003,7 +1003,7 @@ namespace Mowtow.EditorTools
             // Sol de campagne (sous le niveau de la route), et dalles plates sous la maison et la clinique
             B.Box(env, "Ground", new Vector3(150f, -0.9f, 380f), new Vector3(1400f, 1f, 1400f), m.Grass, true);
 
-            var house = BuildHouse(env, lighting, scene, m, a);
+            var house = BuildApartmentBuilding(env, lighting, scene, m, a);
             var road = BuildRoad(env, scene, m);
             var clinic = BuildClinic(env, lighting, gameplay, scene, m, a, beds, seated);
 
@@ -1083,7 +1083,7 @@ namespace Mowtow.EditorTools
             Hook(tracker, "onShiftComplete", ride);
 
             // À la maison : dormir sur le canapé → noir, réveil, nuit 2
-            var goSleep = Objective(flow, "08_Objectif_Dormir", "Aller dormir (canapé)");
+            var goSleep = Objective(flow, "08_Objectif_Dormir", "Aller dormir (lit ou canapé)");
             Hook(ride, "onFinished", goSleep);
             var alarmSrc = B.Child(flow, "Reveil_Source", Vector3.zero).gameObject.AddComponent<AudioSource>();
             alarmSrc.playOnAwake = false; alarmSrc.spatialBlend = 0f; alarmSrc.ignoreListenerPause = true;
@@ -1096,10 +1096,13 @@ namespace Mowtow.EditorTools
             UnityEventTools.AddVoidPersistentListener(RideFinished(ride), sleep.Allow);
             var clearSleep = Objective(flow, "09b_Objectif_Efface", "");
             Hook(sleep, "onStarted", clearSleep);
-            var sofa = FindDeep(house.PlayerSpawn.root, "Canape");
-            var spot = sofa.gameObject.AddComponent<SleepSpot>();
-            B.Set(spot, "sleep", sleep);
-            sofa.gameObject.AddComponent<InteractableHighlight>();
+            foreach (var (target, label) in new[] { (house.Bed, "le lit"), (house.Sofa, "le canapé") })
+            {
+                var spot = target.gameObject.AddComponent<SleepSpot>();
+                B.Set(spot, "sleep", sleep);
+                B.Set(spot, "objectName", label);
+                target.gameObject.AddComponent<InteractableHighlight>();
+            }
 
             // --- Dérangements de la nuit 1 : discrets
             var events = new GameObject("Evenements").transform;
@@ -1197,187 +1200,11 @@ namespace Mowtow.EditorTools
             EditorBuildSettings.scenes = scenes.ToArray();
         }
 
-        // ------------------------------------------------------------------ Maison
+        // ------------------------------------------------------------------ Immeuble (voir MowtowJ4Apartment.cs)
 
         private class House
         {
-            public Transform PlayerSpawn, BikeSpot;
-        }
-
-        /// <summary>Petite maison de plain-pied : salon à l'ouest, cuisine à l'est, porte au nord sur la cour.</summary>
-        private static House BuildHouse(Transform env, Transform lighting, Scene scene, Mt m, A a)
-        {
-            var root = new GameObject("Maison").transform;
-            root.SetParent(env);
-            const float W = 4f, D = 3f, H = 2.6f, doorX = 1.5f;
-
-            B.Box(root, "Dalle_Cour", new Vector3(1f, -0.5f, 5f), new Vector3(26f, 1f, 22f), m.Gravel, true);
-            B.Box(root, "Floor", new Vector3(0f, 0.01f, 0f), new Vector3(W * 2f, 0.02f, D * 2f), m.HouseFloor, true);
-            B.Box(root, "Ceiling", new Vector3(0f, H + 0.05f, 0f), new Vector3(W * 2f + 0.4f, 0.1f, D * 2f + 0.4f), m.HouseWall, true);
-            B.Box(root, "Roof", new Vector3(0f, H + 0.35f, 0f), new Vector3(W * 2f + 1f, 0.5f, D * 2f + 1f), m.Roof, true);
-            // Murs (la face intérieure est le papier peint, l'extérieur un crépi)
-            Wall(root, "Wall_S", new Vector3(0f, H / 2f, -D - 0.1f), new Vector3(W * 2f + 0.4f, H, 0.2f), m);
-            Wall(root, "Wall_W", new Vector3(-W - 0.1f, H / 2f, 0f), new Vector3(0.2f, H, D * 2f), m);
-            Wall(root, "Wall_E", new Vector3(W + 0.1f, H / 2f, 0f), new Vector3(0.2f, H, D * 2f), m);
-            float half = 0.57f;
-            Wall(root, "Wall_N_West", new Vector3((-W - 0.2f + doorX - half) / 2f, H / 2f, D + 0.1f), new Vector3(doorX - half + W + 0.2f, H, 0.2f), m);
-            Wall(root, "Wall_N_East", new Vector3((doorX + half + W + 0.2f) / 2f, H / 2f, D + 0.1f), new Vector3(W + 0.2f - doorX - half, H, 0.2f), m);
-            Wall(root, "Wall_N_Lintel", new Vector3(doorX, (2.2f + H) / 2f, D + 0.1f), new Vector3(half * 2f, H - 2.2f, 0.2f), m);
-            var door = Instance(Load<GameObject>(PrefabDir + "/Horror/Door.prefab"), scene, root, new Vector3(doorX, 0f, D + 0.1f), Quaternion.identity);
-            door.name = "Porte_Maison";
-
-            // Fenêtres : chaude lueur vue de la cour, vitre sombre à l'intérieur
-            foreach (var x in new[] { -2.4f, 3.2f })
-            {
-                B.Box(root, "Window_Out", new Vector3(x, 1.4f, D + 0.22f), new Vector3(1.1f, 0.9f, 0.01f), m.WindowWarm, false);
-                B.Box(root, "Window_In", new Vector3(x, 1.4f, D - 0.012f), new Vector3(1.1f, 0.9f, 0.01f), m.Glass, false);
-            }
-            B.Box(root, "Window_Out_W", new Vector3(-W - 0.22f, 1.4f, 0.5f), new Vector3(0.01f, 0.9f, 1.1f), m.WindowWarm, false);
-
-            var props = B.Child(root, "Desordre", Vector3.zero);
-            var rng = new Random(12);
-
-            // --- Salon (ouest)
-            B.Box(props, "Rug", new Vector3(-2.2f, 0.025f, -0.4f), new Vector3(2.6f, 0.01f, 1.9f), m.Rug, false);
-            var sofa = B.Child(props, "Canape", new Vector3(-2.2f, 0f, -2.4f));
-            B.Box(sofa, "Seat", new Vector3(0f, 0.23f, 0f), new Vector3(2f, 0.42f, 0.85f), m.Sofa, true);
-            B.Box(sofa, "Back", new Vector3(0f, 0.6f, -0.35f), new Vector3(2f, 0.5f, 0.2f), m.Sofa, true);
-            B.Box(sofa, "Arm_L", new Vector3(-1.05f, 0.4f, 0f), new Vector3(0.18f, 0.35f, 0.87f), m.Sofa, true);
-            B.Box(sofa, "Arm_R", new Vector3(1.05f, 0.4f, 0f), new Vector3(0.18f, 0.35f, 0.87f), m.Sofa, true);
-            Rot(B.Box(sofa, "Plaid", new Vector3(0.45f, 0.47f, 0.05f), new Vector3(0.9f, 0.06f, 0.75f), m.Blanket, false), 0f, 12f, 4f);
-            Rot(B.Box(sofa, "Coussin", new Vector3(-0.7f, 0.55f, -0.15f), new Vector3(0.4f, 0.35f, 0.14f), m.ClothB, false), -20f, 15f, 0f);
-
-            var table = B.Child(props, "TableBasse", new Vector3(-2.2f, 0f, -0.9f));
-            B.Box(table, "Top", new Vector3(0f, 0.4f, 0f), new Vector3(1.1f, 0.04f, 0.6f), m.Wood, true);
-            foreach (var c in new[] { new Vector2(-0.5f, -0.25f), new Vector2(0.5f, -0.25f), new Vector2(-0.5f, 0.25f), new Vector2(0.5f, 0.25f) })
-                B.Box(table, "Leg", new Vector3(c.x, 0.19f, c.y), new Vector3(0.04f, 0.38f, 0.04f), m.Wood, false);
-            Rot(B.Box(table, "PizzaBox", new Vector3(-0.2f, 0.445f, 0.05f), new Vector3(0.42f, 0.05f, 0.42f), m.Cardboard, false), 0f, 17f, 0f);
-            Rot(B.Box(table, "PizzaBox_2", new Vector3(-0.17f, 0.498f, 0.02f), new Vector3(0.42f, 0.05f, 0.42f), m.Cardboard, false), 0f, -8f, 0f);
-            for (int i = 0; i < 4; i++)
-            {
-                var can = P(table, "Canette", PrimitiveType.Cylinder, new Vector3(0.25f + i * 0.07f, 0.48f, -0.12f + (i % 2) * 0.18f), new Vector3(0.065f, 0.06f, 0.065f), Vector3.zero, m.Can);
-                if (i == 3) { can.transform.localPosition = new Vector3(0.35f, 0.455f, 0.22f); can.transform.localRotation = Quaternion.Euler(0, 40, 90); }
-            }
-            // Le manuel de soins infirmiers ouvert, et le casque prêt à partir
-            Rot(B.Box(table, "Manuel_Soins", new Vector3(0.3f, 0.43f, 0.15f), new Vector3(0.3f, 0.03f, 0.22f), m.Book, false), 0f, -25f, 0f);
-            Rot(B.Box(table, "Manuel_Pages", new Vector3(0.3f, 0.447f, 0.15f), new Vector3(0.28f, 0.006f, 0.2f), m.Paper, false), 0f, -25f, 0f);
-
-            var tvStand = B.Child(props, "TV", new Vector3(-2.2f, 0f, 1.9f));
-            B.Box(tvStand, "Meuble", new Vector3(0f, 0.25f, 0f), new Vector3(1.5f, 0.5f, 0.45f), m.Wood, true);
-            B.Box(tvStand, "Ecran", new Vector3(0f, 0.85f, 0.05f), new Vector3(1.1f, 0.65f, 0.06f), m.TV, true);
-            B.Box(tvStand, "Image", new Vector3(0f, 0.85f, 0.016f), new Vector3(1.02f, 0.57f, 0.01f), m.TVGlow, false);
-            var tvLight = B.Child(tvStand, "Lueur", new Vector3(0f, 0.85f, -0.5f)).gameObject.AddComponent<Light>();
-            tvLight.type = LightType.Point; tvLight.color = new Color(0.45f, 0.6f, 1f); tvLight.intensity = 1f; tvLight.range = 3.5f;
-
-            // Linge et chaussures par terre
-            for (int i = 0; i < 7; i++)
-            {
-                var pos = new Vector3(-3.6f + (float)rng.NextDouble() * 3.4f, 0.04f, -2.6f + (float)rng.NextDouble() * 4.6f);
-                if (Mathf.Abs(pos.x + 2.2f) < 0.7f && Mathf.Abs(pos.z + 0.9f) < 0.5f) continue;
-                Rot(B.Box(props, "Vetement", pos, new Vector3(0.35f + (float)rng.NextDouble() * 0.3f, 0.04f, 0.3f + (float)rng.NextDouble() * 0.2f), i % 2 == 0 ? m.ClothA : m.ClothB, false),
-                    (float)rng.NextDouble() * 6f, (float)rng.NextDouble() * 360f, 0f);
-            }
-            foreach (var (x, z, r) in new[] { (2.55f, 2.6f, 20f), (2.8f, 2.45f, -35f), (3.1f, 2.65f, 80f) })
-                Rot(B.Box(props, "Chaussure", new Vector3(x, 0.05f, z), new Vector3(0.11f, 0.1f, 0.28f), m.Dark, false), 0f, r, 0f);
-            var helmet = P(props, "Casque", PrimitiveType.Sphere, new Vector3(3.72f, 1.06f, 2.3f), new Vector3(0.3f, 0.28f, 0.32f), Vector3.zero, m.Helmet);
-            B.Box(props, "Console_Entree", new Vector3(3.8f, 0.45f, 2.3f), new Vector3(0.35f, 0.9f, 0.9f), m.Wood, true);
-            Drawer(props, "Tiroir_Console_Haut", "le tiroir", new Vector3(3.615f, 0.76f, 2.3f), Vector3.left, 0.8f, 0.16f, 0.3f, m.Wood, m, a, out var trayA);
-            B.Box(trayA, "Clefs", new Vector3(0.02f, -0.05f, -0.15f), new Vector3(0.05f, 0.01f, 0.07f), m.Chrome, false);
-            Rot(B.Box(trayA, "Enveloppes", new Vector3(-0.02f, -0.055f, 0.12f), new Vector3(0.16f, 0.01f, 0.24f), m.Paper, false), 0f, 8f, 0f);
-            Drawer(props, "Tiroir_Console_Bas", "le tiroir", new Vector3(3.615f, 0.56f, 2.3f), Vector3.left, 0.8f, 0.16f, 0.3f, m.Wood, m, a, out var trayB);
-            B.Box(trayB, "Gants", new Vector3(0f, -0.05f, 0.05f), new Vector3(0.12f, 0.03f, 0.2f), m.Dark, false);
-            _ = helmet;
-
-            var floorLamp = B.Child(props, "Lampadaire", new Vector3(-3.6f, 0f, -2.6f));
-            P(floorLamp, "Pied", PrimitiveType.Cylinder, new Vector3(0f, 0.75f, 0f), new Vector3(0.04f, 0.75f, 0.04f), Vector3.zero, m.Dark);
-            P(floorLamp, "Abat-jour", PrimitiveType.Cylinder, new Vector3(0f, 1.6f, 0f), new Vector3(0.38f, 0.16f, 0.38f), Vector3.zero, m.Blanket);
-            WarmLight(floorLamp, new Vector3(0f, 1.5f, 0f), 2.2f, 6.5f);
-
-            // --- Cuisine (est)
-            var kitchen = B.Child(props, "Cuisine", Vector3.zero);
-            // Meubles bas et hauts creux : les portes s'ouvrent sur casseroles, vaisselle, paquets
-            CabinetRun(kitchen, "Placards_Bas", "le placard", new Vector3(3.6f, 0f, -0.4f), 90f, 5, 0.64f, 0f, 0.9f, 0.7f, 1, m.Cabinet, m.Cabinet, m, a, true,
-                (f, c, w, d) =>
-                {
-                    if (c.y < 0.2f) P(f, "Casserole", PrimitiveType.Cylinder, c + new Vector3(-0.08f, 0.06f, 0f), new Vector3(0.22f, 0.06f, 0.22f), Vector3.zero, m.Chrome);
-                    else B.Box(f, "Paquet", c + new Vector3(0.1f, 0.1f, 0.05f), new Vector3(0.12f, 0.2f, 0.08f), rng.Next(2) == 0 ? m.Cardboard : m.ClothB, false);
-                });
-            B.Box(kitchen, "Plan_Travail", new Vector3(3.6f, 0.92f, -0.4f), new Vector3(0.74f, 0.04f, 3.24f), m.Counter, true);
-            CabinetRun(kitchen, "Placards_Hauts", "le placard", new Vector3(3.79f, 0f, -0.4f), 90f, 5, 0.64f, 1.5f, 0.7f, 0.4f, 1, m.Cabinet, m.Cabinet, m, a, false,
-                (f, c, w, d) =>
-                {
-                    if (c.y < 1.6f) for (int i = 0; i < 4; i++) P(f, "Assiette", PrimitiveType.Cylinder, c + new Vector3(-0.1f, 0.006f + i * 0.014f, 0f), new Vector3(0.22f, 0.006f, 0.22f), Vector3.zero, m.Ceramic);
-                    else { P(f, "Verre", PrimitiveType.Cylinder, c + new Vector3(0.12f, 0.06f, 0f), new Vector3(0.07f, 0.06f, 0.07f), Vector3.zero, m.Glass); B.Box(f, "Cereales", c + new Vector3(-0.08f, 0.13f, 0.02f), new Vector3(0.2f, 0.26f, 0.07f), m.Cardboard, false); }
-                });
-            B.Box(kitchen, "Evier", new Vector3(3.6f, 0.946f, -0.2f), new Vector3(0.5f, 0.012f, 0.6f), m.Chrome, false);
-            Fridge(kitchen, "Frigo", new Vector3(3.6f, 0f, -2.55f), 90f, 0.7f, 1.8f, 0.7f, m, a, 31);
-
-            // Micro-ondes sur le plan de travail
-            var micro = B.Child(kitchen, "Micro_Ondes", new Vector3(3.66f, 0.94f, -1.35f));
-            micro.localRotation = Quaternion.Euler(0f, 90f, 0f);
-            B.Box(micro, "Dos", new Vector3(0f, 0.15f, 0.18f), new Vector3(0.5f, 0.3f, 0.04f), m.Fridge, true);
-            B.Box(micro, "Dessus", new Vector3(0f, 0.29f, 0f), new Vector3(0.5f, 0.02f, 0.4f), m.Fridge, false);
-            B.Box(micro, "Dessous", new Vector3(0f, 0.01f, 0f), new Vector3(0.5f, 0.02f, 0.4f), m.Fridge, false);
-            B.Box(micro, "Flanc", new Vector3(-0.24f, 0.15f, 0f), new Vector3(0.02f, 0.3f, 0.4f), m.Fridge, false);
-            B.Box(micro, "Commandes", new Vector3(0.19f, 0.15f, 0f), new Vector3(0.12f, 0.3f, 0.4f), m.Dark, true);
-            B.Box(micro, "Cavite", new Vector3(-0.06f, 0.15f, 0.155f), new Vector3(0.34f, 0.26f, 0.005f), m.FridgeInside, false);
-            P(micro, "Bol", PrimitiveType.Sphere, new Vector3(-0.06f, 0.06f, 0.02f), new Vector3(0.14f, 0.07f, 0.14f), Vector3.zero, m.Ceramic);
-            Text3D(micro, "Heure", new Vector3(0.19f, 0.23f, -0.201f), Quaternion.identity, "00:12", 0.35f, new Color(0.4f, 1f, 0.6f), new Vector2(0.1f, 0.04f));
-            var microLight = B.Child(micro, "Lumiere", new Vector3(-0.06f, 0.24f, 0f)).gameObject.AddComponent<Light>();
-            microLight.type = LightType.Point; microLight.color = new Color(1f, 0.85f, 0.6f); microLight.intensity = 0.6f; microLight.range = 0.7f; microLight.enabled = false;
-            var microDoor = HingedDoor(micro, "Porte", "le micro-ondes", new Vector3(-0.25f, 0.15f, -0.2f), Vector3.right, Vector3.back, 0.37f, 0.28f, 0.02f, 100f, m.Dark, m, a);
-            B.Set(microDoor, "innerLight", microLight);
-            // Vaisselle empilée dans l'évier et sur le plan
-            for (int i = 0; i < 6; i++)
-                P(kitchen, "Assiette", PrimitiveType.Cylinder, new Vector3(3.55f + (i % 2) * 0.05f, 0.958f + i * 0.02f, -0.25f + (i % 3) * 0.03f), new Vector3(0.24f, 0.008f, 0.24f), Vector3.zero, m.Ceramic);
-            for (int i = 0; i < 4; i++)
-                P(kitchen, "Tasse", PrimitiveType.Cylinder, new Vector3(3.45f + (float)rng.NextDouble() * 0.2f, 0.99f, 0.4f + i * 0.22f), new Vector3(0.08f, 0.05f, 0.08f), Vector3.zero, m.Ceramic);
-            Rot(B.Box(kitchen, "Sac_Courses", new Vector3(3.55f, 1.1f, 0.95f), new Vector3(0.3f, 0.32f, 0.2f), m.Cardboard, false), 0f, 10f, 0f);
-            var kTable = B.Child(kitchen, "Table", new Vector3(1.6f, 0f, -1.4f));
-            B.Box(kTable, "Top", new Vector3(0f, 0.74f, 0f), new Vector3(1.1f, 0.04f, 0.8f), m.Wood, true);
-            foreach (var c in new[] { new Vector2(-0.5f, -0.35f), new Vector2(0.5f, -0.35f), new Vector2(-0.5f, 0.35f), new Vector2(0.5f, 0.35f) })
-                B.Box(kTable, "Leg", new Vector3(c.x, 0.36f, c.y), new Vector3(0.05f, 0.72f, 0.05f), m.Wood, false);
-            Rot(B.Box(kTable, "Chaise", new Vector3(-0.2f, 0.3f, 0.75f), new Vector3(0.45f, 0.46f, 0.45f), m.Wood, true), 0f, 0f, 70f);
-            Rot(B.Box(kTable, "Cours_Imprimes", new Vector3(0.1f, 0.77f, 0f), new Vector3(0.3f, 0.02f, 0.4f), m.Paper, false), 0f, 12f, 0f);
-            P(kTable, "Bol", PrimitiveType.Sphere, new Vector3(-0.3f, 0.79f, -0.15f), new Vector3(0.16f, 0.07f, 0.16f), Vector3.zero, m.Ceramic);
-            var pendant = B.Child(kitchen, "Suspension", new Vector3(1.6f, 2.2f, -1.4f));
-            P(pendant, "Abat-jour", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.35f, 0.1f, 0.35f), Vector3.zero, m.Dark);
-            WarmLight(pendant, new Vector3(0f, -0.15f, 0f), 2.4f, 6f);
-            var fridgeHum = B.Child(kitchen, "Ronron_Frigo", new Vector3(3.6f, 1f, -2.5f)).gameObject.AddComponent<AudioSource>();
-            fridgeHum.clip = a.Fridge; fridgeHum.loop = true; fridgeHum.playOnAwake = true; fridgeHum.volume = 0.12f;
-            fridgeHum.spatialBlend = 1f; fridgeHum.minDistance = 1f; fridgeHum.maxDistance = 9f;
-
-            // --- Cour
-            var porch = B.Child(root, "Applique_Porche", new Vector3(doorX + 0.9f, 2.2f, D + 0.3f));
-            P(porch, "Globe", PrimitiveType.Sphere, Vector3.zero, Vector3.one * 0.16f, Vector3.zero, m.WindowWarm);
-            WarmLight(porch, new Vector3(0f, -0.1f, 0.3f), 1.6f, 9f);
-            var crickets = B.Child(root, "Grillons", new Vector3(0f, 1f, 10f)).gameObject.AddComponent<AudioSource>();
-            crickets.clip = a.Crickets; crickets.loop = true; crickets.playOnAwake = true; crickets.volume = 0.28f;
-            crickets.spatialBlend = 1f; crickets.minDistance = 8f; crickets.maxDistance = 45f;
-            var roomTone = B.Child(root, "Ambiance_Interieur", new Vector3(0f, 1.3f, 0f)).gameObject.AddComponent<AudioSource>();
-            roomTone.clip = a.RoomTone; roomTone.loop = true; roomTone.playOnAwake = true; roomTone.volume = 0.18f;
-            roomTone.spatialBlend = 1f; roomTone.minDistance = 3f; roomTone.maxDistance = 8f;
-            for (int i = 0; i < 9; i++)
-                B.Box(root, "Cloture", new Vector3(-9f + i * 2.2f, 0.5f, 15.2f), new Vector3(0.1f, 1f, 0.1f), m.Wood, false);
-
-            var spawn = B.Child(root, "PlayerSpawn", new Vector3(-0.8f, 0f, -1.6f));
-            spawn.rotation = Quaternion.Euler(0f, 30f, 0f);
-            var bikeSpot = B.Child(root, "BikeSpot", new Vector3(4.2f, 0f, 8f));
-            bikeSpot.rotation = Quaternion.Euler(0f, -20f, 0f);
-            return new House { PlayerSpawn = spawn, BikeSpot = bikeSpot };
-        }
-
-        private static void Wall(Transform parent, string name, Vector3 pos, Vector3 scale, Mt m)
-        {
-            var wall = B.Box(parent, name, pos, scale, m.HouseWall, true);
-            // Crépi extérieur : une fine peau un peu plus grande
-            var skin = B.Box(parent, name + "_Ext", pos, scale + new Vector3(scale.x < 0.3f ? 0.02f : 0.02f, 0f, scale.z < 0.3f ? 0.02f : 0.02f), m.ExtWall, false);
-            skin.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
-            // Le crépi ne doit pas recouvrir l'intérieur : on le décale vers l'extérieur
-            Vector3 outward = new Vector3(Mathf.Sign(pos.x) * (scale.x < 0.3f ? 1f : 0f), 0f, Mathf.Sign(pos.z) * (scale.z < 0.3f ? 1f : 0f));
-            skin.transform.localPosition = pos + outward * 0.02f;
-            skin.transform.localScale = new Vector3(scale.x < 0.3f ? 0.17f : scale.x + 0.02f, scale.y, scale.z < 0.3f ? 0.17f : scale.z + 0.02f);
-            _ = wall;
+            public Transform PlayerSpawn, BikeSpot, Bed, Sofa;
         }
 
         private static void WarmLight(Transform parent, Vector3 pos, float intensity, float range)
@@ -1401,7 +1228,7 @@ namespace Mowtow.EditorTools
             // Environ 1,3 km de petite route vallonnée, de la cour au parking de la clinique
             road.SetPoints(new[]
             {
-                new Vector3(4, 0, 14), new Vector3(4, 0, 50), new Vector3(-14, 1, 120), new Vector3(-8, 2, 200), new Vector3(36, 2.5f, 268),
+                new Vector3(11, 0, 19.5f), new Vector3(7, 0, 52), new Vector3(-14, 1, 120), new Vector3(-8, 2, 200), new Vector3(36, 2.5f, 268),
                 new Vector3(104, 2, 300), new Vector3(170, 1.5f, 292), new Vector3(222, 1, 336), new Vector3(236, 0.5f, 420),
                 new Vector3(212, 1, 500), new Vector3(236, 1, 580), new Vector3(286, 0.5f, 640), new Vector3(292, 0, 700), RoadEnd,
             });
@@ -1426,7 +1253,7 @@ namespace Mowtow.EditorTools
                 float dist = 11f + (float)Math.Pow(rng.NextDouble(), 1.5) * 45f;
                 Vector3 p = basePos + right * (rng.NextDouble() < 0.5 ? -1f : 1f) * dist + fwd * (float)(rng.NextDouble() * 4 - 2);
                 if (samples.Min(s => (new Vector2(s.x, s.z) - new Vector2(p.x, p.z)).sqrMagnitude) < 10f * 10f) continue;
-                if (InRect(p, new Vector3(1f, 0f, 3f), 22f, 20f) || InRect(p, ClinicOrigin + new Vector3(0f, 0f, 4f), 40f, 52f)) continue;
+                if (InRect(p, new Vector3(7f, 0f, 6f), 24f, 22f) || InRect(p, ClinicOrigin + new Vector3(0f, 0f, 4f), 40f, 52f)) continue;
                 p.y = -0.4f;
                 var tree = (GameObject)PrefabUtility.InstantiatePrefab(pine, scene);
                 tree.transform.SetParent(trees);
@@ -1982,30 +1809,41 @@ namespace Mowtow.EditorTools
         // ------------------------------------------------------------------ Ascenseur
 
         /// <summary>Une cabine identique par étage au fond du couloir ; le composant Elevator passe de l'une à l'autre.</summary>
-        private static void BuildElevator(Transform root, Scene scene, Mt m, A a)
+        private static void BuildElevator(Transform root, Scene scene, Mt m, A a) =>
+            Lift(root, Vector3.zero, Quaternion.identity, CorridorEnd + 0.1f, 1f, m.ClinicWall, m, a,
+                ("RDC", "Cabine_RDC", 0f, FloorH - 0.01f), ("Étage", "Cabine_Etage", FloorH, H));
+
+        /// <summary>
+        /// Ascenseur à une cabine par étage (le joueur passe d'une cabine à l'autre portes fermées).
+        /// Repère local : mur palier le long de X en z = <paramref name="zw"/>, cabine derrière (z croissant),
+        /// palier large de 2 × <paramref name="halfW"/>. Arrêt 0 = rez-de-chaussée.
+        /// </summary>
+        private static void Lift(Transform root, Vector3 pos, Quaternion rot, float zw, float halfW, Material wallMat, Mt m, A a,
+            params (string label, string name, float y, float wallH)[] levels)
         {
-            var lift = B.Child(root, "Ascenseur", Vector3.zero);
+            var lift = B.Child(root, "Ascenseur", pos);
+            lift.localRotation = rot;
             var elevator = lift.gameObject.AddComponent<Elevator>();
             var so = new SerializedObject(elevator);
             var stops = so.FindProperty("stops");
-            stops.arraySize = 2;
+            stops.arraySize = levels.Length;
             var buttons = new List<(ElevatorButton b, int stop)>();
-            for (int level = 0; level < 2; level++)
+            float face = zw - 0.1f; // face du mur côté palier
+            for (int level = 0; level < levels.Length; level++)
             {
-                float y = level * FloorH;
-                var lv = B.Child(lift, level == 0 ? "Cabine_RDC" : "Cabine_Etage", new Vector3(0f, y, 0f));
-                // Mur du fond du couloir percé de la porte palière
-                float wallH = level == 0 ? FloorH - 0.01f : H;
-                WallX(lv, "Mur_Palier_Ouest", -1f, -0.6f, CorridorEnd + 0.1f, 0f, wallH, m.ClinicWall);
-                WallX(lv, "Mur_Palier_Est", 0.6f, 1f, CorridorEnd + 0.1f, 0f, wallH, m.ClinicWall);
-                B.Box(lv, "Linteau", new Vector3(0f, (2.15f + wallH) / 2f, CorridorEnd + 0.1f), new Vector3(1.2f, wallH - 2.15f, 0.2f), m.ClinicWall, true);
-                B.Box(lv, "Encadrement", new Vector3(0f, 2.17f, CorridorEnd - 0.005f), new Vector3(1.3f, 0.05f, 0.01f), m.Steel, false);
+                var (label, name, y, wallH) = levels[level];
+                var lv = B.Child(lift, name, new Vector3(0f, y, 0f));
+                // Mur du fond du palier percé de la porte
+                WallX(lv, "Mur_Palier_Ouest", -halfW, -0.6f, zw, 0f, wallH, wallMat);
+                WallX(lv, "Mur_Palier_Est", 0.6f, halfW, zw, 0f, wallH, wallMat);
+                B.Box(lv, "Linteau", new Vector3(0f, (2.15f + wallH) / 2f, zw), new Vector3(1.2f, wallH - 2.15f, 0.2f), wallMat, true);
+                B.Box(lv, "Encadrement", new Vector3(0f, 2.17f, face - 0.005f), new Vector3(1.3f, 0.05f, 0.01f), m.Steel, false);
                 // Afficheur au-dessus des portes : étage de la cabine, flèche qui clignote quand elle arrive
-                B.Box(lv, "Afficheur_Palier", new Vector3(0f, 2.4f, CorridorEnd - 0.006f), new Vector3(0.46f, 0.16f, 0.012f), m.Display, false);
-                var landing = Text3D(lv, "Afficheur_Palier_Texte", new Vector3(0f, 2.4f, CorridorEnd - 0.014f), Quaternion.identity, "RDC", 1.1f, new Color(1f, 0.55f, 0.15f), new Vector2(0.44f, 0.15f));
+                B.Box(lv, "Afficheur_Palier", new Vector3(0f, 2.4f, face - 0.006f), new Vector3(0.46f, 0.16f, 0.012f), m.Display, false);
+                var landing = Text3D(lv, "Afficheur_Palier_Texte", new Vector3(0f, 2.4f, face - 0.014f), Quaternion.identity, levels[0].label, 1.1f, new Color(1f, 0.55f, 0.15f), new Vector2(0.44f, 0.15f));
 
-                // Cabine : z de CorridorEnd + 0.2 à + 2.4
-                const float z0 = CorridorEnd + 0.2f, depth = 2.2f;
+                // Cabine : de zw + 0.1 à zw + 2.3
+                float z0 = zw + 0.1f, depth = 2.2f;
                 float zc = z0 + depth / 2f;
                 B.Box(lv, "Cabine_Sol", new Vector3(0f, -0.1f, zc), new Vector3(2.2f, 0.2f, depth), m.Steel, true);
                 B.Box(lv, "Cabine_Plafond", new Vector3(0f, 2.5f, zc), new Vector3(2.2f, 0.2f, depth), m.Steel, true);
@@ -2020,29 +1858,28 @@ namespace Mowtow.EditorTools
                 cl.type = LightType.Point; cl.color = B.ClinicNeon; cl.intensity = 1.1f; cl.range = 3.2f;
                 var cabin = B.Child(lv, "Repere_Cabine", new Vector3(0f, 0f, zc));
 
-                // Portes coulissantes (glissent sous les parois de la cabine)
-                // Dans l'épaisseur du mur, pile dans l'ouverture (1,2 × 2,15 m) : en s'ouvrant elles rentrent dans le mur
-                var doors = B.Child(lv, "Portes", new Vector3(0f, 0f, CorridorEnd + 0.1f));
+                // Portes coulissantes, dans l'épaisseur du mur, pile dans l'ouverture (1,2 × 2,15 m) : en s'ouvrant elles rentrent dans le mur
+                var doors = B.Child(lv, "Portes", new Vector3(0f, 0f, zw));
                 var left = B.Box(doors, "Porte_Gauche", new Vector3(-0.3f, 1.075f, 0f), new Vector3(0.6f, 2.15f, 0.05f), m.Steel, true).transform;
                 var right = B.Box(doors, "Porte_Droite", new Vector3(0.3f, 1.075f, 0f), new Vector3(0.6f, 2.15f, 0.05f), m.Steel, true).transform;
                 foreach (float x in new[] { -0.625f, 0.625f })
-                    B.Box(lv, "Montant", new Vector3(x, 1.085f, CorridorEnd - 0.005f), new Vector3(0.05f, 2.17f, 0.01f), m.Steel, false);
+                    B.Box(lv, "Montant", new Vector3(x, 1.085f, face - 0.005f), new Vector3(0.05f, 2.17f, 0.01f), m.Steel, false);
                 // Les portes bougent : surtout pas « static » (sinon elles restent figées à l'écran)
                 left.gameObject.isStatic = right.gameObject.isStatic = false;
 
                 // Afficheur côté cabine, au-dessus des portes
                 B.Box(lv, "Afficheur_Cabine", new Vector3(0f, 2.32f, z0 + 0.006f), new Vector3(0.36f, 0.13f, 0.012f), m.Display, false);
-                var inside = Text3D(lv, "Afficheur_Cabine_Texte", new Vector3(0f, 2.32f, z0 + 0.014f), Quaternion.Euler(0f, 180f, 0f), "RDC", 0.9f, new Color(1f, 0.55f, 0.15f), new Vector2(0.34f, 0.12f));
+                var inside = Text3D(lv, "Afficheur_Cabine_Texte", new Vector3(0f, 2.32f, z0 + 0.014f), Quaternion.Euler(0f, 180f, 0f), levels[0].label, 0.9f, new Color(1f, 0.55f, 0.15f), new Vector2(0.34f, 0.12f));
 
                 // Sons de cet étage (aux portes) et musique de la cabine
-                var sound = B.Child(lv, "Son_Portes", new Vector3(0f, 2f, CorridorEnd + 0.3f)).gameObject.AddComponent<AudioSource>();
+                var sound = B.Child(lv, "Son_Portes", new Vector3(0f, 2f, zw + 0.2f)).gameObject.AddComponent<AudioSource>();
                 sound.playOnAwake = false; sound.spatialBlend = 1f; sound.minDistance = 2f; sound.maxDistance = 18f;
                 var music = B.Child(lv, "Musique", new Vector3(0f, 2.3f, zc)).gameObject.AddComponent<AudioSource>();
                 music.clip = a.LiftMusic; music.loop = true; music.playOnAwake = true; music.volume = 0.3f;
                 music.spatialBlend = 1f; music.minDistance = 0.8f; music.maxDistance = 6f; music.rolloffMode = AudioRolloffMode.Linear;
 
                 var st = stops.GetArrayElementAtIndex(level);
-                st.FindPropertyRelative("label").stringValue = level == 0 ? "RDC" : "Étage";
+                st.FindPropertyRelative("label").stringValue = label;
                 st.FindPropertyRelative("cabin").objectReferenceValue = cabin;
                 st.FindPropertyRelative("doorLeft").objectReferenceValue = left;
                 st.FindPropertyRelative("doorRight").objectReferenceValue = right;
@@ -2052,7 +1889,7 @@ namespace Mowtow.EditorTools
                 st.FindPropertyRelative("landingDisplay").objectReferenceValue = landing;
                 st.FindPropertyRelative("cabinDisplay").objectReferenceValue = inside;
 
-                buttons.Add((Button(lv, "Bouton_Appel", new Vector3(0.85f, 1.15f, CorridorEnd - 0.01f), Quaternion.identity, m, a), level));
+                buttons.Add((Button(lv, "Bouton_Appel", new Vector3(Mathf.Min(0.85f, halfW - 0.12f), 1.15f, face - 0.01f), Quaternion.identity, m, a), level));
                 buttons.Add((Button(lv, "Bouton_Cabine", new Vector3(1.09f, 1.15f, z0 + 0.5f), Quaternion.Euler(0f, 90f, 0f), m, a), level + 10));
             }
             so.ApplyModifiedPropertiesWithoutUndo();

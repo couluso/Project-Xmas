@@ -116,20 +116,26 @@ Ces WAV sont marqués `mowtow:real` : les builders J0-J3 ne les régénèrent pl
 - **J2 Soins** : 5 mini-jeux en prefabs.
 - **J3 Horreur** : TriggerZone, HorrorEvent, stress → post-process, lumières.
 - **J4 Nuit 1** complète (vertical slice).
-  Choix validés : une seule scène `Night01` (maison → route → clinique, sans chargement).
-  Départ dans la maison (salon/cuisine mal rangé), R7 garée dans la cour.
+  Choix validés : une seule scène `Night01` (appartement → route → clinique, sans chargement).
+  Départ dans l'appartement 3B (studio mal rangé, lit mezzanine), couloir aux néons, ascenseur, hall ; R7 garée devant l'immeuble.
   3 à 6 patientes, nombre et types de soins tirés au hasard à chaque partie.
-  Fin : retour à la moto, fondu en passant une zone de la route assez tôt (`Zone_Fondu_Retour`), arrivée à la maison dans le noir ; aller dormir
-  sur le canapé → noir, réveil qui sonne → carton « NUIT 2 » (chargera `Night02` quand elle existera).
+  Fin : retour à la moto, fondu en passant une zone de la route assez tôt (`Zone_Fondu_Retour`), arrivée à l'appartement ; aller dormir
+  dans le lit mezzanine ou sur le canapé → noir, réveil qui sonne → carton « NUIT 2 » (chargera `Night02` quand elle existera).
   Implémenté (menu `Mowtow/Builders/J4 - Construire la Nuit 1`, `Editor/MowtowJ4Builder.cs`) :
-  - Maison 8×6 m à l'origine, route « Route_Maison_Clinique » (~1,3 km), clinique « des Pains » :
+  - Immeuble (`Editor/MowtowJ4Apartment.cs`, objet `Immeuble`), d'après le prefab de référence `Assets/_PREFABS/Appartment.prefab`
+    (positions à l'échelle 0,6) : appartement 3B au 3e étage (salle de bain avec baignoire pleine longueur et grille à produits, lit mezzanine (matelas sur toute la planche) au-dessus d'un canapé-lit profond, télé au mur au-dessus de la table,
+    bureau face à la fenêtre, table, coin cuisine en L avec placards et frigo qui s'ouvrent, console d'entrée avec tiroir),
+    couloir du 3e (néons dont un qui grésille, portes des voisins verrouillées, lumière sous la porte du 3F), ascenseur
+    (`Lift`, même système que la clinique, arrêts RDC et 3e), hall (boîtes aux lettres, escalier condamné, néon qui grésille),
+    puis la rue : la moto est garée devant l'entrée, la route démarre juste après.
+  - Route « Route_Maison_Clinique » (~1,3 km), clinique « des Pains » :
     RDC + étage reliés par un ascenseur (`Elevator` + `ElevatorButton`, une cabine par étage,
     passage d'une cabine à l'autre portes fermées). Hall avec accueil, salle d'attente (6 chaises),
     tableau blanc derrière l'accueil ; 8 chambres (portes fermées au départ), réserve, salle de pause,
     poste de soins, salle 9 verrouillée (au fond ; Chambre 5 devant l'ascenseur). Chaque porte a une petite plaquette
     murale à côté (`Plaquette_<salle>`). Afficheurs palier/cabine (▲/▼ quand la cabine arrive),
     bouton qui s'enfonce et s'allume, musique d'ascenseur, fermeture automatique des portes.
-  - Mobilier interactif (`Openable`, charnière ou tiroir) : cuisine de la maison (placards, frigo,
+  - Mobilier interactif (`Openable`, charnière ou tiroir) : cuisine de l'appartement (placards, frigo,
     micro-ondes), tiroirs de la console d'entrée, salle de pause (frigo, placard café, casiers),
     poste de soins (caisson, armoire à pharmacie).
   - Sons continus étouffés derrière les murs (`AudioOcclusion` sur les sources 3D de la scène).
@@ -161,8 +167,8 @@ Ces WAV sont marqués `mowtow:real` : les builders J0-J3 ne les régénèrent pl
     n'active que le poste en cours et range le matériel du soin fini.
   - Déroulé (objet `Deroule`) : carton « NUIT 1 / 23:47 » → objectifs (`ObjectiveHUD`) →
     `ShiftTracker.onShiftComplete` → `RideHomeEvent` (zone `Zone_Fondu_Retour` à ~85 % de la route, `rideDuration` 45 s en secours) → fondu « 06:31 », moto
-    garée et joueuse téléportée dans la maison → objectif « Aller dormir (canapé) » → `SleepSpot` sur le
-    canapé → `SleepEvent` : noir, silence, réveil, carton « NUIT 2 » (« À suivre... » tant que `Night02`
+    garée devant l'immeuble et joueuse téléportée dans l'appartement → objectif « Aller dormir (lit ou canapé) » → `SleepSpot` sur le
+    lit et sur le canapé → `SleepEvent` : noir, silence, réveil, carton « NUIT 2 » (« À suivre... » tant que `Night02`
     n'existe pas dans les Build Settings).
   - Événements : silhouette au bord de la route à l'aller (`WatcherEvent`, `Prefabs/World/Silhouette`,
     vrai corps Renderpeople teint en noir mat, 2 m, à 5,5 m du bord, deux yeux qui brillent) :
