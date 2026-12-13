@@ -3,13 +3,12 @@ using Mowtow.Horror;
 using Mowtow.Interaction;
 using Mowtow.Player;
 using UnityEngine;
-using UnityEngine.SceneManagement;
 
 namespace Mowtow.Night
 {
     /// <summary>
     /// S'endormir (lit ou canapé, via <see cref="SleepSpot"/>) : fondu au noir, un temps de silence, le réveil sonne
-    /// dans le noir, carton de la nuit suivante, puis chargement de sa scène si elle existe dans le build.
+    /// dans le noir, carton de la nuit suivante. Sa scène se charge en arrière-plan pendant le noir : pas d'écran de chargement.
     /// </summary>
     public class SleepEvent : HorrorEvent
     {
@@ -42,6 +41,8 @@ namespace Mowtow.Night
         protected override IEnumerator Perform()
         {
             Allowed = false;
+            var load = NightState.Preload(nextScene);
+            if (load != null) NightState.Save(NightState.Number + 1);
             if (player != null) player.MovementLocked = true;
             if (interactor != null) interactor.enabled = false;
             if (card != null) yield return card.FadeBlack(2.5f);
@@ -54,15 +55,14 @@ namespace Mowtow.Night
                 yield return new WaitForSecondsRealtime(Mathf.Min(alarmClip.length, 4f));
             }
 
-            bool canLoad = !string.IsNullOrEmpty(nextScene) && Application.CanStreamedLevelBeLoaded(nextScene);
-            if (!canLoad)
+            if (load == null)
             {
                 // Pas encore de nuit suivante : le carton reste (Échap → téléphone → Réglages pour quitter)
                 if (card != null) yield return card.Hold(nextTitle, notYet, 0.01f);
                 yield break;
             }
             if (card != null) yield return card.Show(nextTitle, nextSubtitle, 0.01f, 3f, 0f, true);
-            SceneManager.LoadScene(nextScene);
+            yield return NightState.Activate(load);
         }
     }
 }

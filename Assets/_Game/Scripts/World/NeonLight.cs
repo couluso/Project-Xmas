@@ -23,6 +23,17 @@ namespace Mowtow.World
 
         public bool IsOn { get; private set; }
 
+        /// <summary>Teinte multipliée à la lumière et au tube (blanc = normal ; rouge pour la mise en scène).</summary>
+        public Color Tint
+        {
+            get => tint;
+            set { tint = value; Apply(level); }
+        }
+
+        private Color tint = Color.white;
+        private Color baseColor = Color.white;
+        private float level = 1f;
+
         public float FlickerAmount
         {
             get => flickerAmount;
@@ -39,7 +50,7 @@ namespace Mowtow.World
         private void Awake()
         {
             block = new MaterialPropertyBlock();
-            if (lightSource != null) baseIntensity = lightSource.intensity;
+            if (lightSource != null) { baseIntensity = lightSource.intensity; baseColor = lightSource.color; }
             if (buzzSource != null) baseBuzzVolume = buzzSource.volume;
             IsOn = startOn;
             Apply(IsOn ? 1f : 0f);
@@ -99,8 +110,10 @@ namespace Mowtow.World
 
         private void Apply(float level)
         {
+            this.level = level;
             if (lightSource != null)
             {
+                lightSource.color = baseColor * tint;
                 lightSource.intensity = baseIntensity * level;
                 lightSource.enabled = level > 0.001f;
             }
@@ -110,7 +123,7 @@ namespace Mowtow.World
                 {
                     if (r == null) continue;
                     r.GetPropertyBlock(block);
-                    block.SetColor(EmissionId, emissionColor * level);
+                    block.SetColor(EmissionId, emissionColor * tint * level);
                     r.SetPropertyBlock(block);
                 }
             }

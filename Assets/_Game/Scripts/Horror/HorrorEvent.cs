@@ -60,7 +60,7 @@ namespace Mowtow.Horror
             IsRunning = true;
             if (delay > 0f) yield return new WaitForSeconds(delay);
 
-            if (stress != 0f) StressManager.AddStress(stress);
+            if (stress != 0f) StressManager.SpikeStress(stress);
             if (shake > 0f) CameraShaker.ShakeAll(shake);
             if (stinger != null) PlayStinger(stinger, stingerVolume);
             onStarted?.Invoke();

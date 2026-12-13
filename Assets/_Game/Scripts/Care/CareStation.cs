@@ -29,6 +29,8 @@ namespace Mowtow.Care
         [SerializeField] private PatientCare patient;
         [Tooltip("Avec un lit : ce soin se lance en regardant le poste lui-même (bureau), pas la patiente.")]
         [SerializeField] private bool startAtStation;
+        [Tooltip("Sans panneau de HUD (consigne, barre) : tout se lit dans la scène (ordonnance...).")]
+        [SerializeField] private bool hideHudPanel;
 
         [Header("Sons")]
         [SerializeField] protected AudioSource sfx;
@@ -126,7 +128,7 @@ namespace Mowtow.Care
             blend = 0f;
             fromPos = camT.position;
             fromRot = camT.rotation;
-            if (hud != null) hud.Open(careName);
+            if (hud != null) { hud.Open(careName); hud.SetPanelHidden(hideHudPanel); }
             Play(pickupClip, 0.6f);
             OnBegin();
         }
@@ -228,7 +230,8 @@ namespace Mowtow.Care
             if (!InSession || leaving) return;
             leaving = true;
             fromPos = viewPoint.position;
-            UpdateGlow(null, 1f);
+            hoverTargets = Array.Empty<Collider>();
+            ClearGlow();
             if (hud != null) hud.Close();
             OnEnd(IsDone);
         }
@@ -277,7 +280,7 @@ namespace Mowtow.Care
         protected void SetHover(params Collider[] targets)
         {
             hoverTargets = targets ?? Array.Empty<Collider>();
-            UpdateGlow(null, 1f);
+            RebuildGlow();
         }
 
         private Collider HoverHit()
@@ -289,8 +292,9 @@ namespace Mowtow.Care
         // ------------------------------------------------------------------ Surbrillance au survol
 
         private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
-        private readonly List<Renderer> glowRenderers = new List<Renderer>();
-        private readonly List<Color> glowBase = new List<Color>();
+        // Les objets à utiliser « respirent » doucement (on voit quoi cliquer), et s'illuminent franchement au survol
+        private struct GlowItem { public Collider Col; public Renderer R; public Color Base; }
+        private readonly List<GlowItem> glowItems = new List<GlowItem>();
         private Collider glowCollider;
         private float glow;
         private MaterialPropertyBlock glowBlock;
@@ -298,39 +302,53 @@ namespace Mowtow.Care
         /// <summary>Renderers à ne jamais éclaircir (couleur pilotée ailleurs).</summary>
         protected virtual bool CanGlow(Renderer r) => true;
 
-        private void UpdateGlow(Collider hovered, float dt)
+        private void RebuildGlow()
         {
-            if (hovered != glowCollider)
+            ClearGlow();
+            foreach (var col in hoverTargets)
             {
-                ApplyGlow(0f);
-                glowRenderers.Clear();
-                glowBase.Clear();
-                glowCollider = hovered;
-                glow = 0f;
-                if (hovered != null)
-                    foreach (var r in hovered.GetComponentsInChildren<Renderer>())
-                    {
-                        if (!CanGlow(r) || r.sharedMaterial == null || !r.sharedMaterial.HasProperty(BaseColorId)) continue;
-                        glowRenderers.Add(r);
-                        glowBase.Add(r.sharedMaterial.GetColor(BaseColorId));
-                    }
+                if (col == null) continue;
+                foreach (var r in col.GetComponentsInChildren<Renderer>())
+                {
+                    if (!CanGlow(r) || r.sharedMaterial == null || !r.sharedMaterial.HasProperty(BaseColorId)) continue;
+                    if (glowItems.Exists(g => g.R == r)) continue;
+                    glowItems.Add(new GlowItem { Col = col, R = r, Base = r.sharedMaterial.GetColor(BaseColorId) });
+                }
             }
-            glow = Mathf.MoveTowards(glow, hovered != null ? 1f : 0f, dt * 8f);
-            ApplyGlow(glow * (0.8f + 0.2f * Mathf.Sin(Time.unscaledTime * 8f)));
         }
 
-        private void ApplyGlow(float k)
+        private void ClearGlow()
         {
             glowBlock ??= new MaterialPropertyBlock();
-            for (int i = 0; i < glowRenderers.Count; i++)
+            foreach (var g in glowItems)
             {
-                var r = glowRenderers[i];
-                if (r == null) continue;
-                r.GetPropertyBlock(glowBlock);
-                Color c = glowBase[i] * (1f + 0.45f * k) + new Color(0.07f, 0.09f, 0.08f) * k;
-                c.a = glowBase[i].a;
+                if (g.R == null) continue;
+                g.R.GetPropertyBlock(glowBlock);
+                glowBlock.SetColor(BaseColorId, g.Base);
+                g.R.SetPropertyBlock(glowBlock);
+            }
+            glowItems.Clear();
+            glowCollider = null;
+            glow = 0f;
+        }
+
+        private void UpdateGlow(Collider hovered, float dt)
+        {
+            if (hovered != glowCollider) { glowCollider = hovered; glow = 0f; }
+            glow = Mathf.MoveTowards(glow, hovered != null ? 1f : 0f, dt * 8f);
+            float t = Time.unscaledTime;
+            float idle = 0.35f + 0.4f * (0.5f + 0.5f * Mathf.Sin(t * 4f));
+            float hot = glow * (1.3f + 0.2f * Mathf.Sin(t * 8f));
+            glowBlock ??= new MaterialPropertyBlock();
+            foreach (var g in glowItems)
+            {
+                if (g.R == null) continue;
+                float k = g.Col == hovered ? Mathf.Max(idle, hot) : idle;
+                g.R.GetPropertyBlock(glowBlock);
+                Color c = g.Base * (1f + 0.8f * k) + new Color(0.32f, 0.4f, 0.35f) * k; // le terme ajouté éclaire aussi les objets sombres
+                c.a = g.Base.a;
                 glowBlock.SetColor(BaseColorId, c);
-                r.SetPropertyBlock(glowBlock);
+                g.R.SetPropertyBlock(glowBlock);
             }
         }
 
@@ -339,6 +357,8 @@ namespace Mowtow.Care
 
         protected void Instruction(string text) { if (hud != null) hud.SetInstruction(text); }
         protected void Progress(float value) { if (hud != null) hud.SetProgress(value); }
+        protected void Gauge(float value, Vector2 good, float danger = 2f, string label = null) { if (hud != null) hud.SetGauge(value, good, danger, label); }
+        protected void HideGauge() { if (hud != null) hud.HideGauge(); }
 
         protected void Play(AudioClip clip, float volume = 1f, float pitch = 1f, float pitchJitter = 0.05f)
         {

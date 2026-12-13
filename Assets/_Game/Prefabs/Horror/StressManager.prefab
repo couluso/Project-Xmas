@@ -1,5 +1,134 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
+--- !u!1 &77732846045495301
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 8542080141861702208}
+  - component: {fileID: 3633641046894873383}
+  m_Layer: 0
+  m_Name: Hallucinations
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &8542080141861702208
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 77732846045495301}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 5723096870730665074}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!82 &3633641046894873383
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 77732846045495301}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 0
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 1.5
+  MaxDistance: 14
+  Pan2D: 0
+  rolloffMode: 1
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
 --- !u!1 &1402003844431559777
 GameObject:
   m_ObjectHideFlags: 0
@@ -164,6 +293,7 @@ Transform:
   - {fileID: 3123633083557733443}
   - {fileID: 6439910507290316897}
   - {fileID: 5028900529852995479}
+  - {fileID: 8542080141861702208}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!114 &1862708250955019471
@@ -179,7 +309,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Mowtow.Horror.StressManager
   baseline: 0.1
-  recoverRate: 0.035
+  recoverRate: 0.022
+  recoverDelay: 5
+  eventGain: 1.6
   riseSmoothing: 0.25
   fallSmoothing: 1.2
   stressVolume: {fileID: 709299329659275155}
@@ -208,6 +340,10 @@ MonoBehaviour:
     m_PostInfinity: 2
     m_RotationOrder: 4
   maxDistortion: 0.7
+  spikeFlash: 0.9
+  spikeFlashDecay: 1.4
+  pulseAmount: 0.25
+  pulseFromStress: 0.4
   tinnitus: {fileID: 5890563096754295734}
   tinnitusCurve:
     serializedVersion: 2
@@ -263,10 +399,25 @@ MonoBehaviour:
     m_RotationOrder: 4
   heartbeatPitch: {x: 0.85, y: 1.6}
   oneShots: {fileID: 284561493452669073}
+  spikeThump: {fileID: 8300000, guid: d96b9494afd387944946db41d00fe2ef, type: 3}
+  spikeThumpVolume: 0.9
+  hallucinations:
+  - {fileID: 8300000, guid: 0f83ed19e26c51b4a80bf250afdabb73, type: 3}
+  - {fileID: 8300000, guid: fea71d9d31ffb4342a14b4ac6918bd2e, type: 3}
+  - {fileID: 8300000, guid: 0f83ed19e26c51b4a80bf250afdabb73, type: 3}
+  - {fileID: 8300000, guid: 5c79ec556870c1d4983b81c108faba44, type: 3}
+  - {fileID: 8300000, guid: b04a0f7ee06224f47ab73e52dce62618, type: 3}
+  hallucinationSource: {fileID: 3633641046894873383}
+  hallucinationFrom: 0.55
+  hallucinationInterval: {x: 22, y: 7}
+  hallucinationVolume: 0.5
   shaker: {fileID: 0}
   maxConstantTrauma: 0.22
   fovKick: {fileID: 0}
-  fovSqueeze: -6
+  fovSqueeze: -9
+  spikeFovPunch: -90
+  sway: {fileID: 0}
+  maxSway: 3
 --- !u!1 &2966020621319052225
 GameObject:
   m_ObjectHideFlags: 0

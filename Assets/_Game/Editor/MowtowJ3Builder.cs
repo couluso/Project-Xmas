@@ -193,6 +193,13 @@ namespace Mowtow.EditorTools
             B.Set(sm, "breathing", breath);
             B.Set(sm, "heartbeat", heart);
             B.Set(sm, "oneShots", shots);
+            B.Set(sm, "spikeThump", AssetDatabase.LoadAssetAtPath<AudioClip>(Root + "/Audio/Placeholder/Care/sfx_bp_heartbeat.wav"));
+            // Bruits imaginaires : source 3D que le StressManager déplace autour de la joueuse
+            var hallu = B.Child(root.transform, "Hallucinations", Vector3.zero).gameObject.AddComponent<AudioSource>();
+            hallu.playOnAwake = false; hallu.spatialBlend = 1f; hallu.minDistance = 1.5f; hallu.maxDistance = 14f;
+            hallu.rolloffMode = AudioRolloffMode.Linear;
+            B.Set(sm, "hallucinationSource", hallu);
+            B.SetArray(sm, "hallucinations", new Object[] { a.Knock, a.Creak, a.Knock, a.NeonPop, a.Close });
             return B.SavePrefab(root, PrefabDir + "/StressManager.prefab");
         }
 
@@ -414,6 +421,7 @@ namespace Mowtow.EditorTools
             var stress = Instance(stressPrefab, scene, horror, Vector3.zero, Quaternion.identity).GetComponent<StressManager>();
             B.Set(stress, "shaker", player.GetComponentInChildren<CameraShaker>());
             B.Set(stress, "fovKick", player.GetComponentInChildren<FovKick>());
+            B.Set(stress, "sway", player.GetComponentInChildren<CameraSway>());
             SetF(stress, "baseline", 0.12f);
             var card = Instance(cardPrefab, scene, gameplay, Vector3.zero, Quaternion.identity).GetComponent<TitleCard>();
 

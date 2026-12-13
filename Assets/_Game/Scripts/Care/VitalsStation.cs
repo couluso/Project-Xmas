@@ -111,7 +111,8 @@ namespace Mowtow.Care
                         SetHover(valveCollider, bulbCollider);
                     }
                     else Instruction("Pompez sur la poire jusqu'à la zone verte");
-                    Progress(pressure / zoneMin);
+                    Progress(-1f);
+                    Gauge(pressure / gaugeMax, new Vector2(zoneMin, zoneMax) / gaugeMax, burst / gaugeMax, "Pression du brassard");
                     break;
 
                 case Phase.Deflate:
@@ -141,6 +142,7 @@ namespace Mowtow.Care
                         }
                     }
                     Progress(Mathf.InverseLerp(zoneMin, diastolic - 8f, pressure));
+                    Gauge(pressure / gaugeMax, new Vector2(diastolic - 8f, systolic + 6f) / gaugeMax, burst / gaugeMax, "Descendez lentement : le cœur s'entend dans la zone verte");
                     if (pressure < diastolic - 8f) Finish();
                     break;
             }
@@ -188,6 +190,7 @@ namespace Mowtow.Care
         {
             phase = Phase.Done;
             if (hissLoop != null) hissLoop.volume = 0f;
+            HideGauge();
             if (resultLabel != null)
                 resultLabel.text = $"TA  <b>{Mathf.RoundToInt(systolic / 10f)}/{Mathf.RoundToInt(diastolic / 10f)}</b>\nFC  <b>{bpm}</b>";
             StartCoroutine(Dump(false));

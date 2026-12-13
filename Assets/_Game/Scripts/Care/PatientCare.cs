@@ -41,6 +41,8 @@ namespace Mowtow.Care
         [SerializeField] private Material healthyMaterial;
         [SerializeField] private Material woundedMaterial;
         [SerializeField] private GameObject[] woundObjects;
+        [Tooltip("Apparence imposée (vide = variantes tirées pour la nuit).")]
+        [SerializeField] private Material overrideMaterial;
 
         /// <summary>Un soin de cette patiente vient d'être validé.</summary>
         public event Action<CareStation> CareCompleted;
@@ -101,8 +103,12 @@ namespace Mowtow.Care
         // Nom du matériau d'origine, même si une variante est déjà en place (« M_Patient_X_Look3 » → « M_Patient_X »)
         private static string BaseName(Material m) => m == null ? null : System.Text.RegularExpressions.Regex.Replace(m.name, @"_Look\d+$", "");
 
+        /// <summary>Apparence imposée (patiente du lit 7 couverte de coups) : ignore les variantes et la plaie.</summary>
+        public Material OverrideMaterial { get => overrideMaterial; set { overrideMaterial = value; ApplyBodyMaterial(); } }
+
         private void ApplyBodyMaterial()
         {
+            if (body != null && overrideMaterial != null) { body.sharedMaterial = overrideMaterial; return; }
             if (body != null && healthyMaterial != null && woundedMaterial != null) body.sharedMaterial = wounded ? woundedMaterial : healthyMaterial;
         }
 

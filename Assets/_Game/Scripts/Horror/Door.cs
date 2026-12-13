@@ -60,6 +60,15 @@ namespace Mowtow.Horror
             Play(openClip, 0.6f);
         }
 
+        /// <summary>S'ouvre toute seule, avec un son choisi (grincement fort de la mise en scène).</summary>
+        public void OpenWith(AudioClip clip, float volume)
+        {
+            if (IsOpen) return;
+            IsOpen = true;
+            MoveTo(openAngle, openTime * 1.8f, false);
+            Play(clip != null ? clip : openClip, volume);
+        }
+
         public void Close()
         {
             if (!IsOpen) return;
@@ -73,6 +82,16 @@ namespace Mowtow.Horror
         {
             IsOpen = false;
             MoveTo(0f, slamTime, true);
+        }
+
+        /// <summary>Revient instantanément à l'état de départ (le verrou ne change pas).</summary>
+        public void ResetState()
+        {
+            IsOpen = startOpen;
+            angle = from = to = startOpen ? openAngle : 0f;
+            t = 1f;
+            slamming = false;
+            ApplyAngle();
         }
 
         public void Lock() => IsLocked = true;

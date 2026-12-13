@@ -20,6 +20,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 using B = Mowtow.EditorTools.MowtowJ0Builder;
@@ -29,7 +30,7 @@ using Random = System.Random;
 namespace Mowtow.EditorTools
 {
     /// <summary>
-    /// Jalon J4 : la Nuit 1 complète dans une seule scène (Night01).
+    /// Jalon J4/J5 : une scène par nuit (Night01 à Night06), même monde, seuls les événements de la nuit changent.
     /// Appartement 3B (couloir, ascenseur, hall) → la R7 garée devant l'immeuble → route de campagne (une silhouette) → clinique :
     /// hall, couloir, 3 chambres dont les soins sont tirés au hasard → réveil en fin de service → retour à moto → fondu.
     /// Tout est posé dans la scène (GameObjects et prefabs réglables dans l'Inspector).
@@ -40,19 +41,32 @@ namespace Mowtow.EditorTools
         private const string Root = "Assets/_Game";
         private const string AudioDir = Root + "/Audio/Placeholder/Night";
         private const string PrefabDir = Root + "/Prefabs";
-        private const string ScenePath = Root + "/Scenes/Night01.unity";
+        private static string ScenePath => SceneFor(night);
+        private static string SceneFor(int n) => $"{Root}/Scenes/{NightState.SceneOf(n)}.unity";
+
+        /// <summary>Nuit en cours de construction (1 à 6).</summary>
+        private static int night = 1;
+
+        /// <summary>Nom de la femme de la route, puis de la patiente du lit 7 (nuits 2 à 6).</summary>
+        public const string Lit7Name = "Claire Moreau";
+
+        /// <summary>Le lit 7 est occupé par elle à partir de la nuit 2 (nuit 1 : une patiente comme les autres).</summary>
+        private static bool Fixed(RoomDef r) => r.AlwaysInBed && night >= 2;
 
         // Clinique : façade sud (porte d'entrée) au bout de la route
         private static readonly Vector3 ClinicOrigin = new Vector3(280f, 0f, 770f);
         private static readonly Vector3 RoadEnd = new Vector3(280f, 0f, 744f);
-        [MenuItem("Mowtow/Builders/J4 - Construire la Nuit 1")]
+        [MenuItem("Mowtow/Builders/J4 - Construire les 6 nuits")]
         public static void BuildFromMenu()
         {
-            if (File.Exists(ScenePath) && !EditorUtility.DisplayDialog("Mowtow J4", "La scène Night01 existe déjà. La reconstruire ?", "Reconstruire", "Annuler")) return;
+            if (File.Exists(SceneFor(1)) && !EditorUtility.DisplayDialog("Mowtow J4", "Les scènes des nuits existent déjà. Les reconstruire ?", "Reconstruire", "Annuler")) return;
             Build();
         }
 
-        public static void Build()
+        /// <summary>Construit les 6 nuits (ou seulement celles demandées) et le menu principal.</summary>
+        public static void Build() => Build(1, 2, 3, 4, 5, 6);
+
+        public static void Build(params int[] nights)
         {
             Directory.CreateDirectory(AudioDir);
             AssetDatabase.Refresh();
@@ -64,9 +78,28 @@ namespace Mowtow.EditorTools
             var objectivePrefab = BuildObjectiveHud();
             var phonePrefab = BuildPhone(a);
             var watcherPrefab = BuildWatcherPrefab(m);
+            var gameOverPrefab = BuildGameOver(a);
+            storyAssets = BuildStoryAssets(m);
             AssetDatabase.SaveAssets();
-            BuildScene(beds, seated, a, m, objectivePrefab, phonePrefab, watcherPrefab);
-            Debug.Log("[Mowtow] J4 : Night01 construite.");
+            foreach (int n in nights)
+            {
+                night = n;
+                BuildScene(beds, seated, a, m, objectivePrefab, phonePrefab, watcherPrefab, gameOverPrefab);
+                Debug.Log($"[Mowtow] J4 : {NightState.SceneOf(n)} construite.");
+            }
+            night = 1;
+            BuildMenu(a, m);
+            RegisterScenes();
+        }
+
+        /// <summary>Build Settings : menu d'abord, puis les nuits dans l'ordre.</summary>
+        private static void RegisterScenes()
+        {
+            var ours = new List<string> { MenuPath };
+            for (int n = 1; n <= NightState.LastNight; n++) ours.Add(SceneFor(n));
+            var list = ours.Where(File.Exists).Select(p => new EditorBuildSettingsScene(p, true)).ToList();
+            list.AddRange(EditorBuildSettings.scenes.Where(s => !ours.Contains(s.path)));
+            EditorBuildSettings.scenes = list.ToArray();
         }
 
         // ------------------------------------------------------------------ Audio
@@ -549,6 +582,34 @@ namespace Mowtow.EditorTools
         /// barre d'applis en bas (Patients, Nuit, Messages, Réglages). Notification de message en bas à droite quand il est rangé.
         /// → Prefabs/UI/Phone.prefab
         /// </summary>
+        /// <summary>Profondeur de champ : le décor au-delà du téléphone se floute.</summary>
+        private static VolumeProfile PhoneFocusProfile()
+        {
+            string path = Root + "/Settings/VP_Mowtow_Telephone.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
+            foreach (var c in profile.components.ToArray())
+            {
+                profile.components.Remove(c);
+                Object.DestroyImmediate(c, true);
+            }
+            var dof = ScriptableObject.CreateInstance<DepthOfField>();
+            dof.name = nameof(DepthOfField);
+            dof.mode.Override(DepthOfFieldMode.Gaussian);
+            dof.gaussianStart.Override(0.3f);
+            dof.gaussianEnd.Override(1.4f);
+            dof.gaussianMaxRadius.Override(1.5f);
+            dof.highQualitySampling.Override(true);
+            profile.components.Add(dof);
+            AssetDatabase.AddObjectToAsset(dof, profile);
+            EditorUtility.SetDirty(profile);
+            return profile;
+        }
+
         private static GameObject BuildPhone(A a)
         {
             // Rectangle arrondi découpable (9-slice) : rayon 48 px, bord de 56
@@ -561,15 +622,17 @@ namespace Mowtow.EditorTools
             }, new Vector4(56f, 56f, 56f, 56f));
             var knob = AssetDatabase.GetBuiltinExtraResource<Sprite>("UI/Skin/Knob.psd");
 
-            var root = new GameObject("Telephone", typeof(RectTransform));
-            var canvas = root.AddComponent<Canvas>();
+            // Racine : le script, le son ; enfants : le combiné 3D (écran world space) et le canvas des notifications
+            var root = new GameObject("Telephone");
+            var overlay = new GameObject("Notifications", typeof(RectTransform));
+            overlay.transform.SetParent(root.transform, false);
+            var canvas = overlay.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 120; // au-dessus des cartons noirs : Échap reste utilisable
-            var scaler = root.AddComponent<CanvasScaler>();
+            canvas.sortingOrder = 120;
+            var scaler = overlay.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
             scaler.matchWidthOrHeight = 1f;
-            root.AddComponent<GraphicRaycaster>();
 
             RectTransform Rect(Transform parent, string name, Vector2 size, Vector2 pos)
             {
@@ -616,80 +679,158 @@ namespace Mowtow.EditorTools
                 var cols = btn.colors; cols.highlightedColor = new Color(1.15f, 1.15f, 1.2f); cols.pressedColor = new Color(0.75f, 0.75f, 0.8f); btn.colors = cols;
                 return btn;
             }
-            Color text = B.Hex("E8EAF0"), grey = B.Hex("8B90A0"), blue = B.Hex("4C8DF6");
+            // Couleurs du mode sombre d'iOS
+            Color text = Color.white, grey = B.Hex("8E8E93"), blue = B.Hex("0A84FF"), card = B.Hex("1C1C1E");
 
-            // --- Contenu qui monte (assombrissement + téléphone)
-            var content = Stretch(root.transform, "Contenu", 0f, 0f, 0f, 0f);
-            var group = content.gameObject.AddComponent<CanvasGroup>();
-            Img(Stretch(content, "Assombri", 0f, 0f, 0f, 0f), new Color(0f, 0f, 0f, 0.35f));
+            // --- Combiné 3D façon iPhone : bords arrondis partout ; l'écran est un canvas world space posé sur la face avant
+            const float W = 440f, H = 880f, S = 0.0715f / W; // 440 px = 7,15 cm
+            float pw = W * S, ph = H * S, depth = 0.0078f;
+            const float corner = 0.0098f;
+            var device = B.Child(root.transform, "Combine_3D", Vector3.zero);
+            var frame = B.Mat("M_Telephone_Tranche", B.Hex("4A4C52"), 0.8f, 0.9f);
+            var shell = B.Mat("M_Telephone_Coque", B.Hex("2B2D33"), 0.45f, 0.1f);
+            var glass = B.Mat("M_Telephone_Verre", B.Hex("030304"), 0.96f);
+            var lens = B.Mat("M_Telephone_Objectif", B.Hex("0B0D12"), 0.98f, 0.3f);
+            void Part(string name, Vector3 pos, Vector3 size, float radius, float bevel, Material mat, float yaw = 0f)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(device, false);
+                go.transform.localPosition = pos;
+                go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
+                go.AddComponent<MeshFilter>().sharedMesh = RoundedSlab(name, size.x, size.y, size.z, radius, bevel);
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = mat;
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+            }
+            // Face avant en z = 0 (vers la caméra, -Z), dos en z = depth
+            Part("Cadre", new Vector3(0f, 0f, 0.0002f), new Vector3(pw, ph, depth), corner, 0.0024f, frame);
+            Part("Verre", new Vector3(0f, 0f, -0.0001f), new Vector3(pw - 0.0014f, ph - 0.0014f, 0.001f), corner - 0.0007f, 0.0004f, glass);
+            Part("Dos", new Vector3(0f, 0f, depth - 0.0003f), new Vector3(pw - 0.0022f, ph - 0.0022f, 0.0008f), corner - 0.0011f, 0.0003f, shell);
+            // Bloc photo (en haut à gauche vu de dos) : deux objectifs en diagonale et le flash
+            float bx = pw / 2f - 0.0165f, by = ph / 2f - 0.0165f, rear = depth + 0.0004f;
+            Part("Bloc_Photo", new Vector3(bx, by, rear), new Vector3(0.027f, 0.027f, 0.0012f), 0.0068f, 0.0005f, shell);
+            Part("Objectif_1", new Vector3(bx + 0.0058f, by + 0.0058f, rear + 0.0009f), new Vector3(0.0112f, 0.0112f, 0.0012f), 0.0056f, 0.0004f, frame);
+            Part("Objectif_2", new Vector3(bx - 0.0058f, by - 0.0058f, rear + 0.0009f), new Vector3(0.0112f, 0.0112f, 0.0012f), 0.0056f, 0.0004f, frame);
+            Part("Lentille_1", new Vector3(bx + 0.0058f, by + 0.0058f, rear + 0.0018f), new Vector3(0.0078f, 0.0078f, 0.0006f), 0.0039f, 0.0002f, lens);
+            Part("Lentille_2", new Vector3(bx - 0.0058f, by - 0.0058f, rear + 0.0018f), new Vector3(0.0078f, 0.0078f, 0.0006f), 0.0039f, 0.0002f, lens);
+            Part("Flash", new Vector3(bx - 0.0062f, by + 0.0062f, rear + 0.0009f), new Vector3(0.0042f, 0.0042f, 0.0005f), 0.0021f, 0.0002f, glass);
+            // Boutons en gélule sur les tranches (côté gauche vu de face : action + volume ; à droite : veille)
+            float mid = 0.0002f + depth / 2f;
+            Part("Bouton_Action", new Vector3(-pw / 2f + 0.0003f, 0.044f, mid), new Vector3(0.0026f, 0.0065f, 0.0011f), 0.0012f, 0.0004f, frame, -90f);
+            Part("Bouton_Volume_Haut", new Vector3(-pw / 2f + 0.0003f, 0.031f, mid), new Vector3(0.0026f, 0.0105f, 0.0011f), 0.0012f, 0.0004f, frame, -90f);
+            Part("Bouton_Volume_Bas", new Vector3(-pw / 2f + 0.0003f, 0.018f, mid), new Vector3(0.0026f, 0.0105f, 0.0011f), 0.0012f, 0.0004f, frame, -90f);
+            Part("Bouton_Veille", new Vector3(pw / 2f - 0.0003f, 0.026f, mid), new Vector3(0.0026f, 0.016f, 0.0011f), 0.0012f, 0.0004f, frame, 90f);
 
-            const float W = 440f, H = 880f;
-            var handset = Rect(content, "Combine", new Vector2(W, H), new Vector2(0f, -40f));
-            handset.anchorMin = handset.anchorMax = new Vector2(0.74f, 0.5f);
-            handset.localRotation = Quaternion.Euler(0f, 0f, -3f);
-            Img(Rect(handset, "Ombre", new Vector2(W + 24f, H + 24f), new Vector2(14f, -18f)), new Color(0f, 0f, 0f, 0.5f), round, 0.85f);
-            Img(Rect(handset, "Coque", new Vector2(W, H), Vector2.zero), B.Hex("2B2D33"), round, 0.85f);
-            Img(Rect(handset, "Bouton_Volume", new Vector2(6f, 70f), new Vector2(-W / 2f - 2f, 200f)), B.Hex("1C1D21"));
-            Img(Rect(handset, "Bouton_Veille", new Vector2(6f, 90f), new Vector2(W / 2f + 2f, 160f)), B.Hex("1C1D21"));
-            var screen = Stretch(handset, "Ecran", 14f, 14f, 14f, 14f);
-            Img(screen, B.Hex("0E1014"), round, 1.1f);
-            Img(Top(screen, "Camera", 22f, -12f), Color.black, round, 4f).rectTransform.sizeDelta = new Vector2(-300f, 22f);
+            var screenGo = new GameObject("Ecran_Canvas", typeof(RectTransform));
+            var handset = screenGo.GetComponent<RectTransform>();
+            handset.SetParent(device, false);
+            var screenCanvas = screenGo.AddComponent<Canvas>();
+            screenCanvas.renderMode = RenderMode.WorldSpace;
+            handset.sizeDelta = new Vector2(W, H);
+            handset.localPosition = new Vector3(0f, 0f, -0.0003f);
+            handset.localScale = Vector3.one * S;
+            screenGo.AddComponent<GraphicRaycaster>();
+            var group = screenGo.AddComponent<CanvasGroup>();
+            // Bordure noire fine, coins de l'écran qui suivent ceux du verre
+            var screen = Stretch(handset, "Ecran", 9f, 9f, 9f, 9f);
+            Img(screen, Color.black, round, 48f / ((corner - 0.0007f) / S - 9f));
+            // Fond d'écran : un dégradé discret derrière les pages
+            Img(Stretch(screen, "Fond", 0f, 0f, 0f, 0f), Color.white, Wallpaper((corner - 0.0007f) / S - 9f, W - 18f, H - 18f));
+            // Dynamic Island
+            var island = Top(screen, "Dynamic_Island", 34f, -11f);
+            island.anchorMin = island.anchorMax = new Vector2(0.5f, 1f); island.sizeDelta = new Vector2(122f, 34f);
+            Img(island, Color.black, round, 48f / 17f);
 
-            // Barre d'état
-            var clock = Txt(Rect(screen, "Heure", new Vector2(100f, 28f), new Vector2(34f, -10f)), "23:12", 17f, text, TextAlignmentOptions.Left);
+            // Barre d'état : heure à gauche de l'île, réseau et batterie à droite
+            var clock = Txt(Rect(screen, "Heure", new Vector2(110f, 34f), new Vector2(26f, -11f)), "23:12", 18f, text, TextAlignmentOptions.Center);
             clock.fontStyle = FontStyles.Bold;
             clock.rectTransform.anchorMin = clock.rectTransform.anchorMax = clock.rectTransform.pivot = new Vector2(0f, 1f);
-            var net = Txt(Rect(screen, "Reseau", new Vector2(60f, 28f), new Vector2(-70f, -10f)), "4G", 15f, text, TextAlignmentOptions.Right);
+            var bars = Rect(screen, "Reseau", new Vector2(22f, 13f), new Vector2(-96f, -22f));
+            bars.anchorMin = bars.anchorMax = bars.pivot = Vector2.one;
+            for (int b = 0; b < 4; b++)
+            {
+                var bar = Rect(bars, "Barre_" + b, new Vector2(4f, 4f + 3f * b), new Vector2(b * 6f, 0f));
+                bar.anchorMin = bar.anchorMax = bar.pivot = Vector2.zero;
+                Img(bar, b < 3 ? text : new Color(1f, 1f, 1f, 0.35f), round, 24f);
+            }
+            var net = Txt(Rect(screen, "4G", new Vector2(30f, 20f), new Vector2(-62f, -18f)), "4G", 13f, text, TextAlignmentOptions.Center);
+            net.fontStyle = FontStyles.Bold;
             net.rectTransform.anchorMin = net.rectTransform.anchorMax = net.rectTransform.pivot = Vector2.one;
-            var battery = Rect(screen, "Batterie", new Vector2(30f, 14f), new Vector2(-30f, -17f));
+            var battery = Rect(screen, "Batterie", new Vector2(27f, 13f), new Vector2(-30f, -21f));
             battery.anchorMin = battery.anchorMax = battery.pivot = Vector2.one;
-            Img(battery, new Color(1f, 1f, 1f, 0.35f), round, 9f);
-            var fill = Stretch(battery, "Charge", 2f, 2f, 9f, 2f);
-            Img(fill, text, round, 12f);
+            Img(battery, new Color(1f, 1f, 1f, 0.4f), round, 12f);
+            var fill = Stretch(battery, "Charge", 2f, 2f, 7f, 2f);
+            Img(fill, text, round, 16f);
+            var nub = Rect(battery, "Borne", new Vector2(2f, 5f), new Vector2(2f, 0f));
+            nub.anchorMin = nub.anchorMax = new Vector2(1f, 0.5f); nub.pivot = new Vector2(0f, 0.5f);
+            Img(nub, new Color(1f, 1f, 1f, 0.4f), round, 24f);
 
-            var title = Txt(Top(screen, "Titre", 48f, -44f), "Patients", 28f, text, TextAlignmentOptions.Left);
+            // Grand titre à la iOS
+            var title = Txt(Top(screen, "Titre", 46f, -56f), "Patients", 33f, text, TextAlignmentOptions.Left);
             title.fontStyle = FontStyles.Bold;
-            title.margin = new Vector4(24f, 0f, 24f, 0f);
+            title.margin = new Vector4(22f, 0f, 22f, 0f);
             title.textWrappingMode = TextWrappingModes.NoWrap;
             title.overflowMode = TextOverflowModes.Ellipsis;
 
-            var pages = Stretch(screen, "Pages", 0f, 104f, 0f, 96f);
+            var pages = Stretch(screen, "Pages", 0f, 122f, 0f, 108f);
 
-            // --- Barre d'applis
-            var nav = Rect(screen, "Applis", new Vector2(0f, 84f), new Vector2(0f, 16f));
+            // --- Dock : panneau givré arrondi, icônes en « squircle », barre d'accueil en dessous
+            var nav = Rect(screen, "Applis", new Vector2(-24f, 92f), new Vector2(0f, 22f));
             nav.anchorMin = Vector2.zero; nav.anchorMax = new Vector2(1f, 0f); nav.pivot = new Vector2(0.5f, 0f);
-            Img(Top(nav, "Separateur", 1f, 0f), new Color(1f, 1f, 1f, 0.08f));
-            Img(Rect(screen, "Barre_Accueil", new Vector2(130f, 5f), new Vector2(0f, 9f)), new Color(1f, 1f, 1f, 0.45f), round, 10f)
-                .rectTransform.anchorMin = new Vector2(0.5f, 0f);
-            var navBar = screen.Find("Barre_Accueil") as RectTransform; navBar.anchorMax = navBar.anchorMin;
+            Img(nav, new Color(1f, 1f, 1f, 0.13f), round, 48f / 32f);
+            var homeBar = Rect(screen, "Barre_Accueil", new Vector2(140f, 5f), new Vector2(0f, 8f));
+            homeBar.anchorMin = homeBar.anchorMax = homeBar.pivot = new Vector2(0.5f, 0f);
+            Img(homeBar, new Color(1f, 1f, 1f, 0.75f), round, 48f / 2.5f);
             string[] names = { "Patients", "Nuit", "Messages", "Réglages" };
-            string[] glyphs = { "+", "", "…", "≡" };
-            Color[] colors = { B.Hex("D0574B"), B.Hex("5466C4"), B.Hex("3FB45A"), B.Hex("70747F") };
+            string[] glyphs = { "+", "", "", "" };
+            Color[] colors = { B.Hex("FF3B30"), B.Hex("5E5CE6"), B.Hex("30D158"), B.Hex("8E8E93") };
             var appButtons = new List<(Button b, Image icon)>();
             GameObject badge = null; TextMeshProUGUI badgeText = null;
             for (int i = 0; i < 4; i++)
             {
-                var cell = Rect(nav, "Appli_" + names[i], new Vector2(0f, 84f), Vector2.zero);
+                var cell = Rect(nav, "Appli_" + names[i], new Vector2(0f, 92f), Vector2.zero);
                 cell.anchorMin = new Vector2(i / 4f, 0f); cell.anchorMax = new Vector2((i + 1) / 4f, 1f);
                 cell.offsetMin = cell.offsetMax = Vector2.zero;
                 var hit = Img(cell, new Color(1f, 1f, 1f, 0f));
-                var icon = Img(Rect(cell, "Icone", new Vector2(40f, 40f), new Vector2(0f, 12f)), colors[i], round, 3.5f);
-                var g = Txt(Rect(icon.rectTransform, "Symbole", new Vector2(40f, 40f), Vector2.zero), glyphs[i], 24f, Color.white, TextAlignmentOptions.Center);
+                var icon = Img(Rect(cell, "Icone", new Vector2(62f, 62f), Vector2.zero), colors[i], round, 48f / 14f);
+                // Reflet doux sur le haut de l'icône
+                var shine = Stretch(icon.rectTransform, "Reflet", 0f, 31f, 0f, 0f);
+                Img(shine, new Color(1f, 1f, 1f, 0.1f), round, 48f / 14f);
+                var g = Txt(Rect(icon.rectTransform, "Symbole", new Vector2(62f, 62f), new Vector2(0f, 2f)), glyphs[i], 44f, Color.white, TextAlignmentOptions.Center);
                 g.fontStyle = FontStyles.Bold;
                 if (i == 1)
                 {
                     // Lune : un disque blanc mordu par un disque de la couleur de l'icône
-                    Img(Rect(icon.rectTransform, "Lune", new Vector2(22f, 22f), new Vector2(-2f, 0f)), Color.white, knob);
-                    Img(Rect(icon.rectTransform, "Lune_Ombre", new Vector2(19f, 19f), new Vector2(5f, 4f)), colors[i], knob);
+                    Img(Rect(icon.rectTransform, "Lune", new Vector2(32f, 32f), new Vector2(-3f, 0f)), Color.white, knob);
+                    Img(Rect(icon.rectTransform, "Lune_Ombre", new Vector2(27f, 27f), new Vector2(7f, 6f)), colors[i], knob);
                 }
-                Txt(Rect(cell, "Nom", new Vector2(100f, 20f), new Vector2(0f, -22f)), names[i], 13f, grey, TextAlignmentOptions.Center);
+                else if (i == 2)
+                {
+                    // Bulle de conversation
+                    Img(Rect(icon.rectTransform, "Bulle", new Vector2(40f, 32f), new Vector2(0f, 2f)), Color.white, knob);
+                    var tail = Rect(icon.rectTransform, "Queue", new Vector2(10f, 10f), new Vector2(-13f, -13f));
+                    tail.localRotation = Quaternion.Euler(0f, 0f, 30f);
+                    Img(tail, Color.white, round, 48f / 2f);
+                }
+                else if (i == 3)
+                {
+                    // Roue crantée : dents, disque, trou
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var tooth = Rect(icon.rectTransform, "Dent_" + k, new Vector2(8f, 42f), Vector2.zero);
+                        tooth.localRotation = Quaternion.Euler(0f, 0f, k * 22.5f);
+                        Img(tooth, B.Hex("E5E5EA"), round, 48f / 2f);
+                    }
+                    Img(Rect(icon.rectTransform, "Disque", new Vector2(34f, 34f), Vector2.zero), B.Hex("E5E5EA"), knob);
+                    Img(Rect(icon.rectTransform, "Trou", new Vector2(14f, 14f), Vector2.zero), colors[i], knob);
+                }
                 var btn = Btn(cell, hit);
                 var cols = btn.colors; cols.highlightedColor = new Color(1f, 1f, 1f, 0.06f); cols.normalColor = Color.white; btn.colors = cols;
                 if (i == 2)
                 {
-                    var bd = Rect(icon.rectTransform, "Pastille", new Vector2(22f, 22f), new Vector2(18f, 18f));
-                    Img(bd, B.Hex("E5483B"), knob);
-                    badgeText = Txt(Rect(bd, "Nombre", new Vector2(22f, 22f), Vector2.zero), "1", 13f, Color.white, TextAlignmentOptions.Center);
+                    var bd = Rect(icon.rectTransform, "Pastille", new Vector2(24f, 24f), new Vector2(29f, 29f));
+                    Img(bd, B.Hex("FF3B30"), knob);
+                    badgeText = Txt(Rect(bd, "Nombre", new Vector2(24f, 24f), Vector2.zero), "1", 14f, Color.white, TextAlignmentOptions.Center);
                     badgeText.fontStyle = FontStyles.Bold;
                     badge = bd.gameObject;
                 }
@@ -699,9 +840,10 @@ namespace Mowtow.EditorTools
             // --- Pages texte
             TextMeshProUGUI TextPage(string name)
             {
-                var page = Stretch(pages, name, 24f, 8f, 24f, 4f);
-                var t = Txt(page, "", 18f, text, TextAlignmentOptions.TopLeft);
-                t.enableAutoSizing = true; t.fontSizeMin = 12f; t.fontSizeMax = 18f;
+                var page = Stretch(pages, name, 14f, 6f, 14f, 2f);
+                Img(page, card, round, 48f / 14f);
+                var t = Txt(Stretch(page, "Texte", 16f, 12f, 16f, 14f), "", 19f, text, TextAlignmentOptions.TopLeft);
+                t.enableAutoSizing = true; t.fontSizeMin = 13f; t.fontSizeMax = 19f;
                 t.lineSpacing = 2f;
                 return t;
             }
@@ -723,7 +865,7 @@ namespace Mowtow.EditorTools
                 r.anchorMin = r.anchorMax = new Vector2(0f, 0.5f); r.pivot = new Vector2(0f, 0.5f);
                 return r;
             }
-            var avatar = Left(row, "Avatar", new Vector2(48f, 48f), new Vector2(20f, 0f));
+            var avatar = Left(row, "Avatar", new Vector2(50f, 50f), new Vector2(18f, 0f));
             Img(avatar, B.Hex("5486C4"), knob);
             Txt(Rect(avatar, "Initiale", new Vector2(48f, 48f), Vector2.zero), "C", 22f, Color.white, TextAlignmentOptions.Center).fontStyle = FontStyles.Bold;
             var cname = Txt(Left(row, "Nom", new Vector2(220f, 26f), new Vector2(82f, 12f)), "Contact", 18f, text, TextAlignmentOptions.Left);
@@ -735,7 +877,7 @@ namespace Mowtow.EditorTools
             var dot = Rect(row, "Pastille", new Vector2(12f, 12f), new Vector2(-24f, -13f));
             dot.anchorMin = dot.anchorMax = new Vector2(1f, 0.5f);
             Img(dot, blue, knob);
-            var sep = Rect(row, "Separateur", new Vector2(-82f, 1f), Vector2.zero);
+            var sep = Rect(row, "Separateur", new Vector2(-82f, 2f), Vector2.zero);
             sep.anchorMin = new Vector2(0f, 0f); sep.anchorMax = new Vector2(1f, 0f); sep.pivot = new Vector2(0f, 0f);
             sep.anchoredPosition = new Vector2(82f, 0f);
             Img(sep, new Color(1f, 1f, 1f, 0.07f));
@@ -754,7 +896,7 @@ namespace Mowtow.EditorTools
             scroll.viewport = viewport; scroll.content = bubbles;
             scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 30f;
             var bubble = Rect(bubbles, "Modele_Bulle", new Vector2(200f, 40f), Vector2.zero);
-            Img(bubble, B.Hex("33353F"), round, 2.8f);
+            Img(bubble, B.Hex("26252A"), round, 48f / 18f);
             var btext = Txt(Stretch(bubble, "Texte", 14f, 8f, 14f, 8f), "", 16f, Color.white, TextAlignmentOptions.TopLeft);
             btext.textWrappingMode = TextWrappingModes.Normal;
             var stamp = Txt(Top(bubbles, "Modele_Heure", 26f, 0f), "23:00", 12f, grey, TextAlignmentOptions.Center);
@@ -766,36 +908,49 @@ namespace Mowtow.EditorTools
             {
                 var r = Top(pageSettings, "Bouton_" + label, 56f, y);
                 r.offsetMin = new Vector2(20f, r.offsetMin.y); r.offsetMax = new Vector2(-20f, r.offsetMax.y);
-                var img = Img(r, B.Hex("1E2027"), round, 3.2f);
+                var img = Img(r, card, round, 48f / 12f);
                 Txt(Stretch(r, "Texte", 20f, 0f, 20f, 0f), label, 19f, c, TextAlignmentOptions.Left);
                 return Btn(r, img);
             }
             var resume = Row("Reprendre", -50f, text);
             var restart = Row("Recommencer la nuit", -116f, text);
-            var quit = Row("Quitter", -182f, B.Hex("E5675C"));
-            var help = Txt(Stretch(pageSettings, "Aide", 24f, 10f, 24f, 0f), "TAB : téléphone   ·   Échap : ranger", 14f, B.Hex("6A6F80"), TextAlignmentOptions.BottomLeft);
+            var menu = Row("Menu principal", -182f, text);
+            var quit = Row("Quitter", -248f, B.Hex("FF453A"));
+            var help = Txt(Stretch(pageSettings, "Aide", 24f, 10f, 24f, 0f), "TAB : téléphone   ·   Échap : ranger", 14f, B.Hex("636366"), TextAlignmentOptions.BottomLeft);
 
             // --- Notification (hors du groupe : visible téléphone rangé)
-            var toastRect = Rect(root.transform, "Notification", new Vector2(380f, 104f), new Vector2(-40f, 40f));
+            var toastRect = Rect(overlay.transform, "Notification", new Vector2(380f, 104f), new Vector2(-40f, 40f));
             toastRect.anchorMin = toastRect.anchorMax = toastRect.pivot = new Vector2(1f, 0f);
             var toast = toastRect.gameObject.AddComponent<CanvasGroup>();
             toast.blocksRaycasts = false; toast.interactable = false;
-            Img(toastRect, new Color(0.08f, 0.09f, 0.11f, 0.94f), round, 2.2f);
+            Img(toastRect, new Color(0.11f, 0.11f, 0.12f, 0.92f), round, 48f / 26f);
             var tIcon = Left(toastRect, "Icone", new Vector2(40f, 40f), new Vector2(16f, 0f));
-            Img(tIcon, colors[2], round, 3.5f);
-            Txt(Rect(tIcon, "Symbole", new Vector2(40f, 40f), Vector2.zero), glyphs[2], 24f, Color.white, TextAlignmentOptions.Center).fontStyle = FontStyles.Bold;
+            Img(tIcon, colors[2], round, 48f / 9f);
+            Img(Rect(tIcon, "Bulle", new Vector2(26f, 21f), new Vector2(0f, 1f)), Color.white, knob);
             var toastText = Txt(Stretch(toastRect, "Texte", 70f, 10f, 14f, 10f), "", 17f, text, TextAlignmentOptions.Left);
 
             var src = root.AddComponent<AudioSource>();
             src.playOnAwake = false; src.spatialBlend = 0f; src.ignoreListenerPause = true; src.ignoreListenerVolume = true;
 
+            // Lueur de l'écran (décor proche) et flou du décor quand le téléphone est sorti
+            var glow = B.Child(device, "Lueur_Ecran", new Vector3(0f, 0f, -0.08f)).gameObject.AddComponent<Light>();
+            glow.type = LightType.Point; glow.range = 1.6f; glow.intensity = 0.35f; glow.color = B.Hex("B8C8FF");
+            glow.shadows = LightShadows.None;
+            var focus = B.Child(root.transform, "Flou_Decor", Vector3.zero).gameObject.AddComponent<Volume>();
+            focus.isGlobal = true; focus.priority = 30f; focus.weight = 0f;
+            focus.sharedProfile = PhoneFocusProfile();
+
             var phone = root.AddComponent<Phone>();
             B.Set(phone, "group", group);
-            B.Set(phone, "handset", handset);
+            B.Set(phone, "device", device);
+            B.Set(phone, "screenCanvas", screenCanvas);
+            B.Set(phone, "screenLight", glow);
+            B.Set(phone, "focusVolume", focus);
+            { var ds = new SerializedObject(phone); ds.FindProperty("deviceSize").vector2Value = new Vector2(pw, ph); ds.ApplyModifiedPropertiesWithoutUndo(); }
             var so = new SerializedObject(phone);
             var ap = so.FindProperty("apps");
             ap.arraySize = 4;
-            var pageObjects = new[] { patientsText.gameObject, nightText.gameObject, pageMessages.gameObject, pageSettings.gameObject };
+            var pageObjects = new[] { patientsText.transform.parent.gameObject, nightText.transform.parent.gameObject, pageMessages.gameObject, pageSettings.gameObject };
             for (int i = 0; i < 4; i++)
             {
                 var el = ap.GetArrayElementAtIndex(i);
@@ -845,11 +1000,99 @@ namespace Mowtow.EditorTools
             B.Set(phone, "resumeButton", resume);
             B.Set(phone, "restartButton", restart);
             B.Set(phone, "quitButton", quit);
+            B.Set(phone, "menuButton", menu);
             B.Set(phone, "source", src);
             B.Set(phone, "openClip", a.Click);
             B.Set(phone, "tapClip", a.Click);
             B.Set(phone, "buzzClip", a.Buzz);
             return B.SavePrefab(root, PrefabDir + "/UI/Phone.prefab");
+        }
+
+        /// <summary>
+        /// Pavé aux coins arrondis (rayon <paramref name="radius"/>) et aux arêtes adoucies (quart de cercle
+        /// <paramref name="bevel"/>) : face avant en z = 0, dos en z = d. → Art/Models/Generated/Mesh_Telephone_&lt;nom&gt;.asset
+        /// </summary>
+        private static Mesh RoundedSlab(string name, float w, float h, float d, float radius, float bevel)
+        {
+            string path = Root + "/Art/Models/Generated/Mesh_Telephone_" + name + ".asset";
+            var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            bool create = mesh == null;
+            if (create) mesh = new Mesh();
+            mesh.Clear();
+            mesh.name = "Telephone_" + name;
+            const int seg = 10, bev = 5;
+            bevel = Mathf.Min(bevel, d / 2f, radius * 0.9f);
+            var v = new List<Vector3>();
+            var tri = new List<int>();
+            // Anneaux : arête avant (retrait bevel → 0), puis arête arrière (0 → bevel)
+            var rings = new List<(float inset, float z)>();
+            for (int k = 0; k <= bev; k++) { float a = k / (float)bev * Mathf.PI / 2f; rings.Add((bevel * (1f - Mathf.Sin(a)), bevel * (1f - Mathf.Cos(a)))); }
+            for (int k = bev; k >= 0; k--) { float a = k / (float)bev * Mathf.PI / 2f; rings.Add((bevel * (1f - Mathf.Sin(a)), d - bevel * (1f - Mathf.Cos(a)))); }
+            int ringSize = 4 * (seg + 1);
+            foreach (var (inset, z) in rings)
+            {
+                float hx = w / 2f - inset, hy = h / 2f - inset, rc = Mathf.Max(radius - inset, 0.00005f);
+                for (int c = 0; c < 4; c++)
+                {
+                    float sx = c == 0 || c == 3 ? 1f : -1f, sy = c < 2 ? 1f : -1f;
+                    float a0 = c * Mathf.PI / 2f;
+                    for (int s = 0; s <= seg; s++)
+                    {
+                        float a = a0 + s / (float)seg * Mathf.PI / 2f;
+                        v.Add(new Vector3(sx * (hx - rc) + Mathf.Cos(a) * rc, sy * (hy - rc) + Mathf.Sin(a) * rc, z));
+                    }
+                }
+            }
+            for (int r = 0; r < rings.Count - 1; r++)
+                for (int k = 0; k < ringSize; k++)
+                {
+                    int a = r * ringSize + k, b = r * ringSize + (k + 1) % ringSize, c = a + ringSize, e = b + ringSize;
+                    tri.AddRange(new[] { a, c, b, b, c, e });
+                }
+            // Faces avant et arrière en éventail depuis le centre
+            int front = v.Count; v.Add(new Vector3(0f, 0f, 0f));
+            int backC = v.Count; v.Add(new Vector3(0f, 0f, d));
+            int last = (rings.Count - 1) * ringSize;
+            for (int k = 0; k < ringSize; k++)
+            {
+                int k1 = (k + 1) % ringSize;
+                tri.AddRange(new[] { front, k, k1 });
+                tri.AddRange(new[] { backC, last + k1, last + k });
+            }
+            // Orientation : les faces doivent regarder vers l'extérieur
+            Vector3 center = new Vector3(0f, 0f, d / 2f);
+            float sum = 0f;
+            for (int t = 0; t < tri.Count; t += 3)
+            {
+                Vector3 p0 = v[tri[t]], p1 = v[tri[t + 1]], p2 = v[tri[t + 2]];
+                sum += Vector3.Dot(Vector3.Cross(p1 - p0, p2 - p0), (p0 + p1 + p2) / 3f - center);
+            }
+            if (sum < 0f) for (int t = 0; t < tri.Count; t += 3) (tri[t + 1], tri[t + 2]) = (tri[t + 2], tri[t + 1]);
+            mesh.SetVertices(v);
+            mesh.SetTriangles(tri, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            if (create) AssetDatabase.CreateAsset(mesh, path);
+            else EditorUtility.SetDirty(mesh);
+            return mesh;
+        }
+
+        /// <summary>Fond d'écran du téléphone : dégradé nuit bleu-violet très sombre, coins découpés comme l'écran.</summary>
+        private static Sprite Wallpaper(float radiusPx, float screenW, float screenH)
+        {
+            const int TW = 128, TH = 256;
+            float R = radiusPx * TW / screenW, Ry = radiusPx * TH / screenH;
+            return UiTexture("T_Phone_FondEcran", TW, TH, (x, y) =>
+            {
+                // Coin elliptique en pixels de texture (l'écran n'a pas exactement le rapport 1:2)
+                float dx = Mathf.Max(0f, Mathf.Abs(x + 0.5f - TW / 2f) - (TW / 2f - R)) / R;
+                float dy = Mathf.Max(0f, Mathf.Abs(y + 0.5f - TH / 2f) - (TH / 2f - Ry)) / Ry;
+                float a = Mathf.Clamp01((1f - Mathf.Sqrt(dx * dx + dy * dy)) * R + 0.5f);
+                float t = y / (TH - 1f), u = x / (TW - 1f);
+                Color top = new Color(0.10f, 0.08f, 0.20f), bottom = new Color(0.01f, 0.02f, 0.05f);
+                Color c = Color.Lerp(bottom, top, t * t) + new Color(0.05f, 0.02f, 0.06f) * Mathf.Clamp01(1f - Vector2.Distance(new Vector2(u, t), new Vector2(0.8f, 0.85f)) * 2f);
+                return new Color(c.r, c.g, c.b, a);
+            });
         }
 
         /// <summary>Texture d'interface générée (PNG importé en sprite) : Art/UI/&lt;nom&gt;.png.</summary>
@@ -971,7 +1214,8 @@ namespace Mowtow.EditorTools
 
         // ------------------------------------------------------------------ Scène
 
-        private static void BuildScene(Dictionary<string, GameObject> beds, Dictionary<string, GameObject> seated, A a, Mt m, GameObject objectivePrefab, GameObject phonePrefab, GameObject watcherPrefab)
+        private static void BuildScene(Dictionary<string, GameObject> beds, Dictionary<string, GameObject> seated, A a, Mt m, GameObject objectivePrefab, GameObject phonePrefab,
+            GameObject watcherPrefab, GameObject gameOverPrefab)
         {
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             RenderSettings.skybox = null;
@@ -985,7 +1229,8 @@ namespace Mowtow.EditorTools
             var env = new GameObject("--- ENVIRONNEMENT ---").transform;
             var lighting = new GameObject("--- LUMIÈRES ---").transform;
             var gameplay = new GameObject("--- GAMEPLAY ---").transform;
-            var night = new GameObject("--- NUIT 1 ---").transform;
+            var nightRoot = new GameObject($"--- NUIT {night} ---").transform;
+            SetI(nightRoot.gameObject.AddComponent<NightState>(), "night", night);
 
             var moonGo = new GameObject("Moonlight");
             moonGo.transform.SetParent(lighting);
@@ -1031,6 +1276,7 @@ namespace Mowtow.EditorTools
             eventSystem.transform.SetParent(gameplay);
             var card = Instance(Load<GameObject>(PrefabDir + "/UI/TitleCard.prefab"), scene, gameplay, Vector3.zero, Quaternion.identity).GetComponent<TitleCard>();
             SetB(card, "startBlack", true);
+            Instance(gameOverPrefab, scene, gameplay, Vector3.zero, Quaternion.identity);
 
             var tracker = new GameObject("ShiftTracker").AddComponent<ShiftTracker>();
             tracker.transform.SetParent(gameplay);
@@ -1039,25 +1285,27 @@ namespace Mowtow.EditorTools
             B.Set(tracker, "hud", careHud);
             B.Set(clinic.Roster, "tracker", tracker);
 
-            var stress = Instance(Load<GameObject>(PrefabDir + "/Horror/StressManager.prefab"), scene, night, Vector3.zero, Quaternion.identity).GetComponent<StressManager>();
+            var stress = Instance(Load<GameObject>(PrefabDir + "/Horror/StressManager.prefab"), scene, nightRoot, Vector3.zero, Quaternion.identity).GetComponent<StressManager>();
             B.Set(stress, "shaker", player.GetComponentInChildren<CameraShaker>());
             B.Set(stress, "fovKick", player.GetComponentInChildren<FovKick>());
+            B.Set(stress, "sway", player.GetComponentInChildren<CameraSway>());
             SetF(stress, "baseline", 0.04f);
 
             // --- Déroulé de la nuit (un GameObject par étape, enchaînées par UnityEvents)
             var flow = new GameObject("Deroule").transform;
-            flow.SetParent(night);
+            flow.SetParent(nightRoot);
 
-            var intro = Ev<TitleCardEvent>(flow, "01_Carton_Nuit1", 0f, 0.5f);
+            var intro = Ev<TitleCardEvent>(flow, $"01_Carton_Nuit{night}", 0f, 0.5f);
             B.Set(intro, "card", card);
+            B.Set(intro, "title", $"NUIT {night}");
             B.Set(intro, "player", controller);
             B.Set(intro, "interactor", interactor);
             SetB(intro, "playOnStart", true);
             var goClinic = Objective(flow, "02_Objectif_Clinique", "Prendre la moto et aller à la clinique");
             Hook(intro, "onFinished", goClinic);
             var enter = Objective(flow, "03_Objectif_Entrer", "Garer la moto et entrer");
-            var admit = Objective(flow, "04_Objectif_Admissions", "Admettre les patientes en salle d'attente (accueil)");
-            var round = Objective(flow, "04b_Objectif_Tournee", "Faire la tournée des patientes (TAB : téléphone)");
+            var admit = Objective(flow, "04_Objectif_Admissions", "Admettre les patients en salle d'attente (accueil)");
+            var round = Objective(flow, "04b_Objectif_Tournee", "Faire la tournée des patients (TAB : téléphone)");
             Hook(clinic.Roster, "onAllAdmitted", round);
 
             // Fin du service : on rentre (le réveil sonnera après la nuit de sommeil)
@@ -1078,6 +1326,7 @@ namespace Mowtow.EditorTools
             B.Set(ride, "fadeZone", fadeZone);
             B.Set(ride, "homeBikePoint", house.BikeSpot);
             B.Set(ride, "homePlayerPoint", house.PlayerSpawn);
+            B.SetArray(ride, "resetOnArrival", new Object[] { house.Reset });
             var clear = Objective(flow, "07b_Objectif_Efface", "");
             B.SetArray(ride, "onDeparture", new Object[] { clear });
             Hook(tracker, "onShiftComplete", ride);
@@ -1093,6 +1342,8 @@ namespace Mowtow.EditorTools
             B.Set(sleep, "interactor", interactor);
             B.Set(sleep, "alarmSource", alarmSrc);
             B.Set(sleep, "alarmClip", a.Alarm);
+            B.Set(sleep, "nextTitle", night < NightState.LastNight ? $"NUIT {night + 1}" : "");
+            B.Set(sleep, "nextScene", night < NightState.LastNight ? NightState.SceneOf(night + 1) : "");
             UnityEventTools.AddVoidPersistentListener(RideFinished(ride), sleep.Allow);
             var clearSleep = Objective(flow, "09b_Objectif_Efface", "");
             Hook(sleep, "onStarted", clearSleep);
@@ -1104,11 +1355,13 @@ namespace Mowtow.EditorTools
                 target.gameObject.AddComponent<InteractableHighlight>();
             }
 
-            // --- Dérangements de la nuit 1 : discrets
+            // --- Événements propres à chaque nuit (nuit 1 : aucun)
             var events = new GameObject("Evenements").transform;
-            events.SetParent(night);
+            events.SetParent(nightRoot);
 
-            // La silhouette attend au bord de la route, côté droit, tournée vers la chaussée
+            // Nuit 6 : la silhouette attend au bord de la route, côté droit, tournée vers la chaussée
+            if (night == 6)
+            {
             int watchSample = (int)(road.SampleCount * 0.42f) + 30;
             Vector3 wPos = road.GetSample(watchSample, out Vector3 wFwd);
             Vector3 wRight = Vector3.Cross(Vector3.up, wFwd).normalized;
@@ -1124,14 +1377,7 @@ namespace Mowtow.EditorTools
             var flee2 = B.Child(watcher.transform, "Fuite_2", Vector3.zero);
             flee2.position = wPos + wRight * (road.RoadWidth * 0.5f + 27f) + wFwd * 6f + Vector3.down * 0.4f;
             B.SetArray(watchEv, "fleePath", new Object[] { flee1, flee2 });
-
-            var monitorEv = Ev<MonitorEvent>(events, "Moniteur_Desynchro", 0.08f, 2f);
-            B.Set(monitorEv, "monitor", clinic.Monitor);
-            SetF(monitorEv, "duration", 8f);
-
-            var doorClose = Ev<DoorEvent>(events, "Porte_SeReferme", 0.1f, 0f);
-            B.Set(doorClose, "door", clinic.Doors["Chambre 2"]);
-            SetI(doorClose, "action", (int)DoorEvent.Action.SlowClose);
+            }
 
             var storeLock = Ev<DoorEvent>(events, "Reserve_Verrouillee", 0f, 0f);
             B.Set(storeLock, "door", clinic.Doors["Réserve"]);
@@ -1142,14 +1388,9 @@ namespace Mowtow.EditorTools
             SetI(sealedLock, "action", (int)DoorEvent.Action.Lock);
             SetB(sealedLock, "playOnStart", true);
 
-            var stare = Ev<PatientEvent>(events, "Lit7_Regard", 0.15f, 0f);
-            B.Set(stare, "patient", clinic.BedByRoom["Chambre 7"].GetComponentInChildren<PatientBreathing>(true));
-            SetI(stare, "action", (int)PatientEvent.Action.Stare);
-            SetF(stare, "hold", 4f);
-
             // --- Zones
             var zones = new GameObject("Zones").transform;
-            zones.SetParent(night);
+            zones.SetParent(nightRoot);
             var zonePrefab = Load<GameObject>(PrefabDir + "/Horror/TriggerZone.prefab");
             Zone(zonePrefab, scene, zones, "Zone_Parking", ClinicOrigin + new Vector3(0f, 0f, -16f), Quaternion.identity, new Vector3(36f, 3f, 6f), TriggerZone.LookCondition.None, null, enter);
             // Arrivée : les dossiers apparaissent dans le téléphone
@@ -1158,7 +1399,7 @@ namespace Mowtow.EditorTools
             // Parking : la moto freine seule en arrivant ; dès la première patiente prise en charge, elle est
             // remise garée sur une place, tournée vers la route
             var parking = new GameObject("Parking_Moto").AddComponent<ClinicParking>();
-            parking.transform.SetParent(night, false);
+            parking.transform.SetParent(nightRoot, false);
             var stop = B.Child(parking.transform, "Arret_Arrivee", Vector3.zero);
             stop.SetPositionAndRotation(ClinicOrigin + new Vector3(0f, 0f, -11f), Quaternion.LookRotation((ClinicOrigin + new Vector3(0f, 0f, -11f)) - RoadEnd));
             var brakeStart = B.Child(parking.transform, "Entree_Freinage", Vector3.zero);
@@ -1175,11 +1416,14 @@ namespace Mowtow.EditorTools
             first.SetValue(clinic.Roster, firstEvt);
             UnityEventTools.AddVoidPersistentListener(firstEvt, parking.Park);
             Zone(zonePrefab, scene, zones, "Zone_Hall", ClinicOrigin + new Vector3(0f, 0f, 1.5f), Quaternion.identity, new Vector3(11f, 2.5f, 2f), TriggerZone.LookCondition.None, null, admit);
-            Zone(zonePrefab, scene, zones, "Zone_Chambre1", clinic.RoomCenters["Chambre 1"], Quaternion.identity, new Vector3(3f, 2.5f, 3.5f), TriggerZone.LookCondition.None, null, monitorEv);
-            Zone(zonePrefab, scene, zones, "Zone_Couloir_Fond", ClinicOrigin + new Vector3(0f, 0f, 21.5f), Quaternion.identity, new Vector3(2f, 2.5f, 1.5f),
-                TriggerZone.LookCondition.LookingAway, clinic.Doors["Chambre 2"].transform, doorClose);
-            Zone(zonePrefab, scene, zones, "Zone_Lit7", clinic.RoomCenters["Chambre 7"], Quaternion.identity, new Vector3(3f, 2.5f, 3.5f),
-                TriggerZone.LookCondition.LookingAway, FindDeep(clinic.BedByRoom["Chambre 7"].transform, "HeadPivot"), stare);
+
+            // --- Mise en scène propre à la nuit (voir MowtowJ5Nights.cs)
+            BuildStory(new Story
+            {
+                Scene = scene, Events = events, Zones = zones, Clinic = clinic, Road = road, Bike = bike, Rider = rider,
+                Player = controller, Look = player.GetComponentInChildren<FirstPersonLook>(), Interactor = interactor, Card = card,
+                Tracker = tracker, ZonePrefab = zonePrefab, A = a,
+            });
 
             // Les sons continus (machines, néons, frigo, ambiances) sont étouffés derrière les murs et les portes
             foreach (var root in scene.GetRootGameObjects())
@@ -1195,9 +1439,6 @@ namespace Mowtow.EditorTools
             B.SetArray(budget, "ignore", bike.GetComponentsInChildren<Light>(true).Cast<Object>().ToArray());
 
             EditorSceneManager.SaveScene(scene, ScenePath);
-            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
-            scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
-            EditorBuildSettings.scenes = scenes.ToArray();
         }
 
         // ------------------------------------------------------------------ Immeuble (voir MowtowJ4Apartment.cs)
@@ -1205,6 +1446,7 @@ namespace Mowtow.EditorTools
         private class House
         {
             public Transform PlayerSpawn, BikeSpot, Bed, Sofa;
+            public StateReset Reset;
         }
 
         private static void WarmLight(Transform parent, Vector3 pos, float intensity, float range)
@@ -1312,18 +1554,18 @@ namespace Mowtow.EditorTools
         private static readonly RoomDef[] RoomDefs =
         {
             new RoomDef("Chambre 1", 0, true, 0, RoomKind.Patient, "Claudia"),
-            new RoomDef("Chambre 2", 0, true, 1, RoomKind.Patient, "Carla"),
+            new RoomDef("Chambre 2", 0, true, 1, RoomKind.Patient, "Eric"),
             new RoomDef("Réserve", 0, true, 2, RoomKind.Reserve),
             new RoomDef("Salle de pause", 0, false, 0, RoomKind.Pause),
-            new RoomDef("Chambre 3", 0, false, 1, RoomKind.Patient, "Claudia"),
-            new RoomDef("Chambre 4", 0, false, 2, RoomKind.Patient, "Carla"),
+            new RoomDef("Chambre 3", 0, false, 1, RoomKind.Patient, "Sophia"),
+            new RoomDef("Chambre 4", 0, false, 2, RoomKind.Patient, "Nathan"),
             // Étage : en sortant de l'ascenseur (bout du couloir, emplacement 2), on a la chambre 5 devant soi ;
             // la salle 9 est tout au fond
             new RoomDef("Chambre 5", 1, true, 2, RoomKind.Patient, "Carla"),
-            new RoomDef("Chambre 6", 1, true, 1, RoomKind.Patient, "Claudia"),
+            new RoomDef("Chambre 6", 1, true, 1, RoomKind.Patient, "Manuel"),
             new RoomDef("Chambre 7", 1, true, 0, RoomKind.Patient, "Claudia", true),
             new RoomDef("Poste de soins", 1, false, 2, RoomKind.Station),
-            new RoomDef("Chambre 8", 1, false, 1, RoomKind.Patient, "Carla"),
+            new RoomDef("Chambre 8", 1, false, 1, RoomKind.Patient, "Sophia"),
             new RoomDef("Salle 9", 1, false, 0, RoomKind.Locked),
         };
 
@@ -1400,7 +1642,7 @@ namespace Mowtow.EditorTools
                 c.Doors[r.Label] = door;
 
                 var neon = Instance(neonPrefab, scene, lighting, room.TransformPoint(new Vector3(-0.6f, H - 0.03f, -0.4f)), room.rotation).GetComponent<NeonLight>();
-                SetF(neon, "flickerAmount", r.AlwaysInBed ? 0.5f : 0.1f);
+                SetF(neon, "flickerAmount", Fixed(r) ? 0.5f : 0.1f);
 
                 switch (r.Kind)
                 {
@@ -1412,7 +1654,7 @@ namespace Mowtow.EditorTools
                         c.Beds.Add(care);
                         c.BedByRoom[r.Label] = care;
                         GameObject sit = null;
-                        if (!r.AlwaysInBed)
+                        if (!Fixed(r))
                         {
                             sit = (GameObject)PrefabUtility.InstantiatePrefab(seated[r.Model], scene);
                             sit.name = "Assise_" + r.Id;
@@ -1423,8 +1665,8 @@ namespace Mowtow.EditorTools
                         }
                         slots.Add(new NightRoster.Slot
                         {
-                            room = r.Label, bed = care, seated = sit, alwaysInBed = r.AlwaysInBed,
-                            fixedName = r.AlwaysInBed ? "Inconnue" : "", fixedLabel = r.AlwaysInBed ? "la patiente du lit 7" : "",
+                            room = r.Label, bed = care, seated = sit, alwaysInBed = Fixed(r), male = MowtowPatientBuilder.IsMan(r.Model),
+                            fixedName = Fixed(r) ? Lit7Name : "", fixedLabel = Fixed(r) ? "la patiente du lit 7" : "",
                         });
                         if (r.Label == "Chambre 1")
                             c.Monitor = Instance(monitorPrefab, scene, room, room.TransformPoint(new Vector3(1.25f, 0f, 0.95f)), room.rotation * Quaternion.Euler(0f, 200f, 0f)).GetComponent<HeartMonitor>();
@@ -1458,6 +1700,7 @@ namespace Mowtow.EditorTools
                 el.FindPropertyRelative("bed").objectReferenceValue = slots[i].bed;
                 el.FindPropertyRelative("seated").objectReferenceValue = slots[i].seated;
                 el.FindPropertyRelative("alwaysInBed").boolValue = slots[i].alwaysInBed;
+                el.FindPropertyRelative("male").boolValue = slots[i].male;
                 el.FindPropertyRelative("fixedName").stringValue = slots[i].fixedName;
                 el.FindPropertyRelative("fixedLabel").stringValue = slots[i].fixedLabel;
             }

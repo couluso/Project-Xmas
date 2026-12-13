@@ -27,10 +27,11 @@ namespace Mowtow.World
         public override string Prompt => inCabin ? (stop == 0 ? "Monter à l'étage" : "Descendre au rez-de-chaussée") : "Appeler l'ascenseur";
 
         public override bool CanInteract(PlayerInteractor who) =>
-            elevator != null && !elevator.Busy && (inCabin || !elevator.IsOpen(stop)) && base.CanInteract(who);
+            elevator != null && !elevator.Busy && !elevator.Blocked && (inCabin || !elevator.IsOpen(stop)) && base.CanInteract(who);
 
         public override string Hint(PlayerInteractor who)
         {
+            if (elevator != null && elevator.Blocked) return "L'ascenseur ne répond pas";
             if (elevator == null || !elevator.Busy) return null;
             return inCabin ? "En route..." : elevator.IsComing(stop) ? "L'ascenseur arrive..." : "L'ascenseur est occupé";
         }

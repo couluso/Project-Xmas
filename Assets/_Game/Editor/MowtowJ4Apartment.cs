@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Mowtow.Horror;
+using Mowtow.Interaction;
 using Mowtow.World;
 using UnityEditor;
 using UnityEngine;
@@ -84,7 +85,9 @@ namespace Mowtow.EditorTools
             spawn.rotation = Quaternion.Euler(0f, 228f, 0f);
             var bikeSpot = B.Child(root, "BikeSpot", new Vector3(EntranceX - 0.2f, 0f, 16.6f));
             bikeSpot.rotation = Quaternion.Euler(0f, -8f, 0f);
-            return new House { PlayerSpawn = spawn, BikeSpot = bikeSpot, Bed = bed, Sofa = FindDeep(apt, "Canape") };
+            // L'immeuble entier (appartement, couloir, hall) est remis comme au départ au retour de la clinique
+            var reset = root.gameObject.AddComponent<StateReset>();
+            return new House { PlayerSpawn = spawn, BikeSpot = bikeSpot, Bed = bed, Sofa = FindDeep(apt, "Canape"), Reset = reset };
         }
 
         // ------------------------------------------------------------------ Façades
@@ -416,7 +419,7 @@ namespace Mowtow.EditorTools
             var door = Instance(doorPrefab, scene, bath, bath.TransformPoint(new Vector3(0.4f, 0f, 3f)), bath.rotation * Quaternion.Euler(0f, 90f, 0f));
             door.name = "Porte_Salle_De_Bain";
             HideDoorWindow(door);
-            SetB(door.GetComponent<Door>(), "startOpen", true);
+            SetB(door.GetComponent<Door>(), "startOpen", false);
 
             // Baignoire contre le mur sud, rideau et barre
             // Toute la longueur du mur sud (x -3..0,3), comme sur la référence

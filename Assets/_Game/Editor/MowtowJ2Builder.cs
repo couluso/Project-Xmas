@@ -69,6 +69,10 @@ namespace Mowtow.EditorTools
                 BuildIV(m, a),
                 BuildDressing(m, a),
                 BuildPills(m, a),
+                BuildGlucose(m, a),
+                BuildAuscultation(m, a),
+                BuildThermometer(m, a),
+                BuildEcg(m, a),
             };
             AssetDatabase.SaveAssets();
 
@@ -241,6 +245,17 @@ namespace Mowtow.EditorTools
             fill.fillMethod = Image.FillMethod.Horizontal;
             fill.fillAmount = 0f;
 
+            // Jauge à zones (pression, goutte, débit) : zone verte, zone rouge, curseur qui change de couleur
+            var gauge = Rect(root.transform, "Gauge", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0, 226), new Vector2(640, 20));
+            var gaugeGroup = gauge.gameObject.AddComponent<CanvasGroup>();
+            gaugeGroup.blocksRaycasts = false;
+            Img(gauge, "Back", Vector2.zero, Vector2.one, new Vector2(-3, -3), new Vector2(3, 3), new Color(0.02f, 0.04f, 0.05f, 0.7f), "UI/Skin/UISprite.psd");
+            Img(gauge, "Rail", Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.1f), null);
+            var gaugeGood = Img(gauge, "Zone_Verte", new Vector2(0.4f, 0f), new Vector2(0.6f, 1f), Vector2.zero, Vector2.zero, new Color(0.3f, 0.9f, 0.45f, 0.6f), null);
+            var gaugeDanger = Img(gauge, "Zone_Rouge", new Vector2(0.85f, 0f), Vector2.one, Vector2.zero, Vector2.zero, new Color(0.95f, 0.25f, 0.2f, 0.55f), null);
+            var gaugeMarker = Img(gauge, "Curseur", Vector2.zero, new Vector2(0f, 1f), new Vector2(-3, -9), new Vector2(3, 9), Color.white, null);
+            var gaugeLabel = Txt(gauge, "Libelle", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 6), new Vector2(0, 34), "", 20, TextAlignmentOptions.Center, B.DirtyWhite);
+
             // Curseur
             var cursor = Rect(root.transform, "Cursor", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(22, 22));
             var cursorImg = cursor.gameObject.AddComponent<Image>();
@@ -287,6 +302,12 @@ namespace Mowtow.EditorTools
             B.Set(hud, "instructionLabel", instruction);
             B.Set(hud, "progressGroup", progressGroup);
             B.Set(hud, "progressFill", fill);
+            B.Set(hud, "gaugeGroup", gaugeGroup);
+            B.Set(hud, "gaugeGood", gaugeGood.rectTransform);
+            B.Set(hud, "gaugeDanger", gaugeDanger.rectTransform);
+            B.Set(hud, "gaugeMarker", gaugeMarker.rectTransform);
+            B.Set(hud, "gaugeMarkerImage", gaugeMarker);
+            B.Set(hud, "gaugeLabel", gaugeLabel);
             B.Set(hud, "cursor", cursor);
             B.Set(hud, "cursorImage", cursorImg);
             B.Set(hud, "stamp", stamp);
@@ -466,8 +487,8 @@ namespace Mowtow.EditorTools
             var gauge = B.Child(root.transform, "Manometer", gaugePos);
             gauge.rotation = Quaternion.LookRotation(gaugePos - BedView);
             P(root.transform, "ManometerStand", PrimitiveType.Cylinder, new Vector3(gaugePos.x, 0.8f, gaugePos.z), new Vector3(0.015f, 0.035f, 0.015f), Vector3.zero, m.Chrome);
-            P(gauge, "Rim", PrimitiveType.Cylinder, new Vector3(0, 0, 0.004f), new Vector3(0.14f, 0.006f, 0.14f), new Vector3(90, 0, 0), m.Chrome);
-            P(gauge, "Face", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.125f, 0.004f, 0.125f), new Vector3(90, 0, 0), m.GaugeFace);
+            P(gauge, "Rim", PrimitiveType.Cylinder, new Vector3(0, 0, 0.006f), new Vector3(0.14f, 0.006f, 0.14f), new Vector3(90, 0, 0), m.Chrome);
+            P(gauge, "Face", PrimitiveType.Cylinder, Vector3.zero, new Vector3(0.125f, 0.002f, 0.125f), new Vector3(90, 0, 0), m.GaugeFace);
             const float start = 135f, sweep = 270f, max = 300f;
             for (int p = 0; p <= 300; p += 20)
             {
@@ -476,11 +497,14 @@ namespace Mowtow.EditorTools
                 tick.localRotation = Quaternion.Euler(0, 0, ang);
                 P(tick, "Mark", PrimitiveType.Cube, new Vector3(0, 0.052f, 0), new Vector3(p % 100 == 0 ? 0.003f : 0.0018f, p % 100 == 0 ? 0.012f : 0.007f, 0.001f), Vector3.zero, m.Rubber);
             }
-            for (int p = 160; p <= 200; p += 5)
+            // Arc vert de la zone de gonflage, arc rouge au-delà de 250 mmHg (trop serré)
+            var danger = B.Mat("M_GaugeDanger", B.Hex("C62E26"), 0.4f, 0f, B.Hex("C62E26") * 0.5f);
+            for (float p = 160f; p <= 300f; p += 2.5f)
             {
-                var z = B.Child(gauge, $"Zone_{p}", new Vector3(0, 0, -0.0024f));
+                if (p > 200f && p < 250f) continue;
+                var z = B.Child(gauge, $"Zone_{p:0.0}", new Vector3(0, 0, -0.0026f));
                 z.localRotation = Quaternion.Euler(0, 0, start - p / max * sweep);
-                P(z, "Arc", PrimitiveType.Cube, new Vector3(0, 0.042f, 0), new Vector3(0.006f, 0.008f, 0.001f), Vector3.zero, m.Zone);
+                P(z, "Arc", PrimitiveType.Cube, new Vector3(0, 0.041f, 0), new Vector3(0.0032f, 0.01f, 0.001f), Vector3.zero, p <= 200f ? m.Zone : danger);
             }
             var needle = B.Child(gauge, "NeedlePivot", new Vector3(0, 0, -0.004f));
             needle.localRotation = Quaternion.Euler(0, 0, start);
@@ -872,6 +896,7 @@ namespace Mowtow.EditorTools
             light.shadows = LightShadows.Soft;
 
             var st = Station<PillStation>(root, "Médicaments", view, look, a, top.GetComponent<Renderer>());
+            { var hso = new SerializedObject(st); hso.FindProperty("hideHudPanel").boolValue = true; hso.ApplyModifiedPropertiesWithoutUndo(); }
             B.SetArray(st, "pills", pills.Cast<Object>().ToArray());
             B.SetArray(st, "compartments", comps.Cast<Object>().ToArray());
             B.SetArray(st, "compartmentAnchors", anchors.Cast<Object>().ToArray());
@@ -881,10 +906,453 @@ namespace Mowtow.EditorTools
             return st;
         }
 
+        // ------------------------------------------------------------------ 6. Glycémie capillaire
+
+        private static GameObject BuildGlucose(Mt m, A a)
+        {
+            var root = new GameObject("Care_Glucose");
+            GlucoseOn(root, BuildBed(root.transform, m), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_Glucose.prefab");
+        }
+
+        private static GlucoseStation GlucoseOn(GameObject root, Bed bed, Mt m, A a)
+        {
+            var bones = bed.Body.GetComponentsInChildren<Transform>();
+            var tip = bones.First(t => t.name.StartsWith("index_end_l")).position;
+            var mid = bones.First(t => t.name.StartsWith("index_03_l")).position;
+            var blood = B.Mat("M_Sang", B.Hex("5A0608"), 0.92f, 0f, B.Hex("3A0204") * 0.3f);
+
+            // Doigt : zone cliquable autour des deux dernières phalanges
+            var fingerCol = new GameObject("FingerCollider").AddComponent<BoxCollider>();
+            fingerCol.transform.SetParent(root.transform, false);
+            fingerCol.transform.position = (tip + mid) * 0.5f;
+            fingerCol.size = new Vector3(0.045f, 0.03f, 0.035f);
+
+            // Goutte sur la pulpe, côté joueuse ; filet quand elle coule
+            var dropPos = tip + new Vector3(-0.002f, 0.009f, -0.004f);
+            var drop = P(root.transform, "Drop", PrimitiveType.Sphere, dropPos, Vector3.one * 0.006f, Vector3.zero, blood);
+            var drip = P(root.transform, "Drip", PrimitiveType.Cylinder, dropPos + new Vector3(0f, -0.01f, -0.006f), new Vector3(0.003f, 0.01f, 0.003f), new Vector3(25f, 0f, 0f), blood);
+
+            // Autopiqueur : stylo, pivot à la pointe, +Z vers la peau
+            var lancet = new GameObject("Lancet").transform;
+            lancet.SetParent(root.transform, false);
+            P(lancet, "Body", PrimitiveType.Cylinder, new Vector3(0, 0, -0.045f), new Vector3(0.016f, 0.04f, 0.016f), new Vector3(90, 0, 0), B.Mat("M_Autopiqueur", B.Hex("2E6FB8"), 0.55f));
+            P(lancet, "Tip", PrimitiveType.Cylinder, new Vector3(0, 0, -0.003f), new Vector3(0.011f, 0.004f, 0.011f), new Vector3(90, 0, 0), m.PlasticWhite);
+            P(lancet, "Button", PrimitiveType.Cylinder, new Vector3(0, 0, -0.088f), new Vector3(0.01f, 0.004f, 0.01f), new Vector3(90, 0, 0), m.Rubber);
+            var lancetCol = lancet.gameObject.AddComponent<BoxCollider>();
+            lancetCol.center = new Vector3(0, 0, -0.045f);
+            lancetCol.size = new Vector3(0.03f, 0.03f, 0.1f);
+            lancet.SetLocalPositionAndRotation(new Vector3(-0.68f, 0.778f, -0.1f), Quaternion.LookRotation(new Vector3(1f, 0f, 0.3f)));
+            var lancetOn = B.Child(root.transform, "LancetOnFinger", tip + new Vector3(0f, 0.012f, -0.002f));
+            lancetOn.rotation = Quaternion.LookRotation(Vector3.down, Vector3.forward);
+
+            // Lecteur de glycémie : pivot au bout de la bandelette, +Z = bandelette
+            var meter = new GameObject("Glucometer").transform;
+            meter.SetParent(root.transform, false);
+            P(meter, "Body", PrimitiveType.Cube, new Vector3(0, 0, -0.065f), new Vector3(0.05f, 0.016f, 0.08f), Vector3.zero, m.Display);
+            P(meter, "Screen", PrimitiveType.Cube, new Vector3(0, 0.0081f, -0.07f), new Vector3(0.038f, 0.001f, 0.032f), Vector3.zero,
+                B.Mat("M_Glucometre_Ecran", B.Hex("9DB59A"), 0.8f, 0f, B.Hex("9DB59A") * 0.35f));
+            P(meter, "Strip", PrimitiveType.Cube, new Vector3(0, 0, -0.012f), new Vector3(0.007f, 0.0012f, 0.026f), Vector3.zero, m.PlasticWhite);
+            var screen = Label(meter, "Value", new Vector3(0, 0.0089f, -0.07f), Quaternion.Euler(90, 0, 0), "", 0.12f, new Color(0.08f, 0.12f, 0.08f), new Vector2(0.036f, 0.03f));
+            var meterCol = meter.gameObject.AddComponent<BoxCollider>();
+            meterCol.center = new Vector3(0, 0, -0.055f);
+            meterCol.size = new Vector3(0.055f, 0.025f, 0.11f);
+            meter.SetLocalPositionAndRotation(new Vector3(-0.5f, 0.778f, 0.02f), Quaternion.Euler(0, 160, 0));
+            var meterOn = B.Child(root.transform, "MeterOnDrop", dropPos + new Vector3(0f, 0.002f, -0.003f));
+            meterOn.rotation = Quaternion.LookRotation(new Vector3(0f, -0.35f, 1f));
+
+            var st = Station<GlucoseStation>(root, "Glycémie", BedView, BedLook, a, bed.Sheet, lancet.GetComponentInChildren<Renderer>());
+            B.Set(st, "lancet", lancet);
+            B.Set(st, "lancetCollider", lancetCol);
+            B.Set(st, "lancetOnFinger", lancetOn);
+            B.Set(st, "fingerCollider", fingerCol);
+            B.Set(st, "drop", drop.transform);
+            B.Set(st, "drip", drip.transform);
+            B.Set(st, "meter", meter);
+            B.Set(st, "meterCollider", meterCol);
+            B.Set(st, "meterOnDrop", meterOn);
+            B.Set(st, "screen", screen);
+            B.Set(st, "clickClip", a.Needle);
+            B.Set(st, "beepClip", AssetDatabase.LoadAssetAtPath<AudioClip>(Root + "/Audio/Placeholder/Horror/sfx_monitor_beep.wav"));
+            B.Set(st, "pressClip", a.Press);
+            drop.SetActive(false);
+            drip.SetActive(false);
+            return st;
+        }
+
+        // ------------------------------------------------------------------ 7. Auscultation
+
+        private static GameObject BuildAuscultation(Mt m, A a)
+        {
+            var root = new GameObject("Care_Auscultation");
+            AuscultationOn(root, BuildBed(root.transform, m), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_Auscultation.prefab");
+        }
+
+        private static AuscultationStation AuscultationOn(GameObject root, Bed bed, Mt m, A a)
+        {
+            var bones = bed.Body.GetComponentsInChildren<Transform>();
+            var spine = bones.First(t => t.name.StartsWith("spine_03")).position;
+
+            // Relief de la poitrine : le drap est rabattu pendant le soin, seul le corps compte
+            var grid = ChestSurface(bed, spine);
+            const int res = ChestRes;
+            var origin = grid.Origin;
+            var size = grid.Size;
+            var heights = grid.Heights;
+            float H(Vector3 p) => grid.At(p);
+            var fold = FoldFor(bed, spine);
+
+            // Quatre foyers (la patiente a la tête vers +X, son côté gauche vers -Z)
+            // Au-dessus du drap (il remonte jusque sous les bras)
+            var offsets = new[] { new Vector2(0.065f, 0.035f), new Vector2(0.065f, -0.03f), new Vector2(0.03f, -0.012f), new Vector2(0.015f, -0.06f) };
+            var markerMat = Transparent("M_Repere_Auscultation", new Color(0.5f, 0.85f, 1f, 0.55f), 0.4f);
+            var points = new List<Object>();
+            var markers = new List<Object>();
+            for (int i = 0; i < offsets.Length; i++)
+            {
+                var p = new Vector3(spine.x + offsets[i].x, 0f, spine.z + offsets[i].y);
+                p.y = H(p);
+                var pt = B.Child(root.transform, $"Foyer_{i + 1}", p);
+                points.Add(pt);
+                var mk = P(root.transform, $"Repere_{i + 1}", PrimitiveType.Cylinder, p + Vector3.up * 0.0015f, new Vector3(0.02f, 0.0005f, 0.02f), Vector3.zero, markerMat);
+                mk.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                markers.Add(mk.GetComponent<Renderer>());
+            }
+
+            // Pavillon : pivot au contact, +Y = normale
+            var piece = new GameObject("ChestPiece").transform;
+            piece.SetParent(root.transform, false);
+            P(piece, "Diaphragm", PrimitiveType.Cylinder, new Vector3(0, 0.003f, 0), new Vector3(0.036f, 0.003f, 0.036f), Vector3.zero, m.Chrome);
+            P(piece, "Ring", PrimitiveType.Cylinder, new Vector3(0, 0.0015f, 0), new Vector3(0.038f, 0.0015f, 0.038f), Vector3.zero, m.Rubber);
+            P(piece, "Stem", PrimitiveType.Cylinder, new Vector3(0, 0.011f, 0), new Vector3(0.008f, 0.006f, 0.008f), Vector3.zero, m.Chrome);
+            var pieceCol = piece.gameObject.AddComponent<BoxCollider>();
+            pieceCol.center = new Vector3(0, 0.008f, 0);
+            pieceCol.size = new Vector3(0.05f, 0.03f, 0.05f);
+            // Posé sur le flanc gauche de la patiente, bien dans le champ de la caméra
+            var rest = new Vector3(spine.x - 0.06f, 0f, spine.z - 0.115f);
+            rest.y = H(rest) + 0.002f;
+            piece.localPosition = rest;
+
+            var view = new Vector3(spine.x, 1.14f, spine.z - 0.36f);
+            var look = new Vector3(spine.x + 0.04f, origin.y, spine.z - 0.02f);
+            ExamLamp(root, new Vector3(spine.x - 0.25f, 1.6f, spine.z - 0.25f), new Vector3(spine.x + 0.02f, spine.y, spine.z));
+            var anchor = B.Child(root.transform, "TubeAnchor", view + new Vector3(0.06f, -0.12f, 0.08f));
+            var tube = B.Child(root.transform, "Tube", Vector3.zero).gameObject.AddComponent<LineRenderer>();
+            tube.useWorldSpace = true;
+            tube.positionCount = 14;
+            tube.widthMultiplier = 0.007f;
+            tube.numCapVertices = 2;
+            tube.sharedMaterial = m.Rubber;
+            tube.shadowCastingMode = ShadowCastingMode.Off;
+
+            var st = Station<AuscultationStation>(root, "Auscultation", view, look, a, bed.Sheet, piece.GetComponentInChildren<Renderer>());
+            B.Set(st, "chestPiece", piece);
+            B.Set(st, "chestPieceCollider", pieceCol);
+            B.SetArray(st, "points", points.ToArray());
+            B.SetArray(st, "markers", markers.ToArray());
+            B.Set(st, "tube", tube);
+            B.Set(st, "tubeAnchor", anchor);
+            B.Set(st, "sheetFold", fold);
+            var so = new SerializedObject(st);
+            var hp = so.FindProperty("heights");
+            hp.arraySize = heights.Length;
+            for (int i = 0; i < heights.Length; i++) hp.GetArrayElementAtIndex(i).floatValue = heights[i];
+            so.FindProperty("res").intValue = res;
+            so.FindProperty("gridOrigin").vector3Value = origin;
+            so.FindProperty("gridSize").vector2Value = size;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            B.Set(st, "heartClip", a.Heart);
+            B.Set(st, "touchClip", a.Press);
+            return st;
+        }
+
+        // ------------------------------------------------------------------ Torse : relief et drap rabattu
+
+        private const int ChestRes = 9;
+
+        private struct ChestGrid
+        {
+            public float[] Heights;
+            public Vector3 Origin;
+            public Vector2 Size;
+
+            /// <summary>Hauteur de la peau au point le plus proche de la grille.</summary>
+            public float At(Vector3 p)
+            {
+                float u = Mathf.Clamp01((p.x - Origin.x) / Size.x) * (ChestRes - 1), v = Mathf.Clamp01((p.z - Origin.z) / Size.y) * (ChestRes - 1);
+                return Heights[Mathf.RoundToInt(v) * ChestRes + Mathf.RoundToInt(u)];
+            }
+        }
+
+        /// <summary>Grille de hauteurs du torse (corps seul), mesurée sur le maillage posé.</summary>
+        private static ChestGrid ChestSurface(Bed bed, Vector3 spine)
+        {
+            const int res = ChestRes;
+            var origin = new Vector3(spine.x - 0.08f, 0f, spine.z - 0.13f);
+            var size = new Vector2(0.18f, 0.26f);
+            var verts = new List<Vector3>();
+            if (bed.Head is SkinnedMeshRenderer smr)
+            {
+                var baked = new Mesh();
+                // Cuit avec l'échelle du renderer, puis repère monde (vérifié : boîte identique à celle du renderer)
+                smr.BakeMesh(baked, true);
+                verts.AddRange(baked.vertices.Select(v => smr.transform.TransformPoint(v)));
+                Object.DestroyImmediate(baked);
+            }
+            var heights = new float[res * res];
+            float cell = size.x / (res - 1);
+            for (int j = 0; j < res; j++)
+                for (int i = 0; i < res; i++)
+                {
+                    float x = origin.x + size.x * i / (res - 1), z = origin.z + size.y * j / (res - 1);
+                    float best = spine.y + 0.05f;
+                    foreach (var v in verts)
+                        if (Mathf.Abs(v.x - x) < cell * 0.6f + 0.006f && Mathf.Abs(v.z - z) < cell * 0.6f + 0.006f && v.y > best) best = v.y;
+                    heights[j * res + i] = best;
+                }
+            origin.y = spine.y + 0.08f;
+            return new ChestGrid { Heights = heights, Origin = origin, Size = size };
+        }
+
+        /// <summary>Repli du drap (un seul par lit, partagé par l'auscultation et l'ECG) : le haut descend sous le torse.</summary>
+        private static SheetFold FoldFor(Bed bed, Vector3 spine)
+        {
+            var smr = (SkinnedMeshRenderer)bed.Sheet;
+            var fold = smr.GetComponent<SheetFold>();
+            if (fold == null) fold = smr.gameObject.AddComponent<SheetFold>();
+            const float pivot = -0.985f;
+            float top = smr.sharedMesh.bounds.max.x; // repère du drap = repère du lit
+            float goal = spine.x - 0.2f;
+            var so = new SerializedObject(fold);
+            so.FindProperty("chest").objectReferenceValue = smr.bones.Length > 1 ? smr.bones[1] : null;
+            so.FindProperty("pivotX").floatValue = pivot;
+            so.FindProperty("foldedScale").floatValue = Mathf.Clamp((goal - pivot) / Mathf.Max(0.1f, top - pivot), 0.5f, 1f);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return fold;
+        }
+
+        /// <summary>Lampe d'examen propre au poste (allumée seulement quand ce soin est le prochain).</summary>
+        private static void ExamLamp(GameObject root, Vector3 pos, Vector3 target, float intensity = 1.5f)
+        {
+            var lamp = B.Child(root.transform, "Lampe_Examen", pos).gameObject.AddComponent<Light>();
+            lamp.type = LightType.Spot;
+            lamp.transform.rotation = Quaternion.LookRotation(target - pos);
+            lamp.spotAngle = 60f;
+            lamp.innerSpotAngle = 30f;
+            lamp.color = B.HeadlightWarm;
+            lamp.intensity = intensity;
+            lamp.range = 2.2f;
+            lamp.shadows = LightShadows.Soft;
+        }
+
+        /// <summary>Point du visage le plus haut près du front (sommet du crâne vers +X, visage vers le haut).</summary>
+        private static Vector3 Forehead(Bed bed, Vector3 head)
+        {
+            var best = head + new Vector3(0.06f, 0.09f, 0f);
+            if (bed.Head is SkinnedMeshRenderer smr)
+            {
+                var baked = new Mesh();
+                smr.BakeMesh(baked, true);
+                float top = float.NegativeInfinity;
+                foreach (var lv in baked.vertices)
+                {
+                    var v = smr.transform.TransformPoint(lv);
+                    if (Mathf.Abs(v.z - head.z) > 0.02f || v.x < head.x + 0.02f || v.x > head.x + 0.09f) continue;
+                    if (v.y > top) { top = v.y; best = v; }
+                }
+                Object.DestroyImmediate(baked);
+            }
+            return best;
+        }
+
+        // ------------------------------------------------------------------ 8. Température
+
+        private static GameObject BuildThermometer(Mt m, A a)
+        {
+            var root = new GameObject("Care_Temperature");
+            ThermometerOn(root, BuildBed(root.transform, m), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_Temperature.prefab");
+        }
+
+        private static ThermometerStation ThermometerOn(GameObject root, Bed bed, Mt m, A a)
+        {
+            var bones = bed.Body.GetComponentsInChildren<Transform>();
+            var head = bones.First(t => t.name == "head" || t.name.StartsWith("head_")).position;
+            var front = Forehead(bed, head);
+
+            // Collider de la tête (actif seulement pendant ce soin) : sa calotte passe par le front
+            var headCol = new GameObject("HeadCollider").AddComponent<SphereCollider>();
+            headCol.transform.SetParent(root.transform, false);
+            headCol.radius = 0.09f;
+            headCol.transform.position = front + Vector3.down * 0.09f;
+
+            var target = B.Child(root.transform, "Repere_Front", front);
+
+            // Thermomètre frontal : pivot à la sonde, +Z vers la peau, écran sur la face +X
+            var thermo = new GameObject("Thermometre").transform;
+            thermo.SetParent(root.transform, false);
+            var white = B.Mat("M_Thermometre", B.Hex("ECEEF0"), 0.7f);
+            P(thermo, "Corps", PrimitiveType.Cube, new Vector3(0, 0, -0.06f), new Vector3(0.03f, 0.022f, 0.11f), Vector3.zero, white);
+            P(thermo, "Sonde", PrimitiveType.Cylinder, new Vector3(0, 0, -0.004f), new Vector3(0.016f, 0.004f, 0.016f), new Vector3(90, 0, 0), m.Rubber);
+            P(thermo, "Ecran", PrimitiveType.Cube, new Vector3(0.0152f, 0, -0.065f), new Vector3(0.001f, 0.016f, 0.034f), Vector3.zero,
+                B.Mat("M_Thermometre_Ecran", B.Hex("A8C4A2"), 0.85f, 0f, B.Hex("A8C4A2") * 0.4f));
+            P(thermo, "Bouton", PrimitiveType.Cube, new Vector3(0.0152f, 0, -0.098f), new Vector3(0.002f, 0.01f, 0.01f), Vector3.zero, B.Mat("M_Thermometre_Bouton", B.Hex("2E6FB8"), 0.5f));
+            var screen = Label(thermo, "Valeur", new Vector3(0.0164f, 0, -0.065f), Quaternion.LookRotation(Vector3.left, Vector3.back), "", 0.12f, new Color(0.1f, 0.16f, 0.1f), new Vector2(0.034f, 0.016f));
+            var thermoCol = thermo.gameObject.AddComponent<BoxCollider>();
+            thermoCol.center = new Vector3(0, 0, -0.06f);
+            thermoCol.size = new Vector3(0.045f, 0.035f, 0.125f);
+            // Posé sur l'oreiller, côté soignante, écran vers le plafond
+            thermo.localPosition = new Vector3(head.x + 0.03f, 0.668f, head.z - 0.2f);
+            thermo.localRotation = Quaternion.LookRotation(Vector3.right, Vector3.forward);
+
+            var view = new Vector3(head.x - 0.14f, 1.16f, head.z - 0.3f);
+            var look = front + new Vector3(-0.03f, -0.04f, -0.04f);
+            ExamLamp(root, new Vector3(head.x - 0.3f, 1.55f, head.z - 0.2f), front, 1.3f);
+            var st = Station<ThermometerStation>(root, "Température", view, look, a, bed.Sheet, thermo.GetComponentInChildren<Renderer>());
+            B.Set(st, "thermometer", thermo);
+            B.Set(st, "thermometerCollider", thermoCol);
+            B.Set(st, "headCollider", headCol);
+            B.Set(st, "target", target);
+            B.Set(st, "screen", screen);
+            B.Set(st, "beepClip", AssetDatabase.LoadAssetAtPath<AudioClip>(Root + "/Audio/Placeholder/Horror/sfx_monitor_beep.wav"));
+            B.Set(st, "touchClip", a.Press);
+            return st;
+        }
+
+        // ------------------------------------------------------------------ 9. ECG
+
+        private static GameObject BuildEcg(Mt m, A a)
+        {
+            var root = new GameObject("Care_ECG");
+            EcgOn(root, BuildBed(root.transform, m), m, a);
+            return B.SavePrefab(root, PrefabDir + "/Care_ECG.prefab");
+        }
+
+        private static EcgStation EcgOn(GameObject root, Bed bed, Mt m, A a)
+        {
+            var bones = bed.Body.GetComponentsInChildren<Transform>();
+            var spine = bones.First(t => t.name.StartsWith("spine_03")).position;
+            var head = bones.First(t => t.name == "head" || t.name.StartsWith("head_")).position;
+            var grid = ChestSurface(bed, spine);
+            var fold = FoldFor(bed, spine);
+
+            // Rouge (bras droit), jaune (bras gauche), vert (jambe gauche), noir (jambe droite) ;
+            // la tête est vers +X, le côté gauche de la patiente vers -Z
+            Color[] colors = { B.Hex("D63A3A"), B.Hex("E8C238"), B.Hex("3FA45A"), B.Hex("26262A") };
+            string[] names = { "Rouge", "Jaune", "Vert", "Noir" };
+            var offsets = new[] { new Vector2(0.08f, 0.09f), new Vector2(0.08f, -0.09f), new Vector2(-0.06f, -0.08f), new Vector2(-0.06f, 0.08f) };
+
+            // Carte d'électrodes posée sur le drap rabattu, au niveau du ventre (elle n'apparaît qu'une fois le drap replié) :
+            // hauteur du drap replié = hauteur d'origine un peu plus haut sur le corps (le drap est tassé vers les pieds)
+            var cardPos = new Vector3(spine.x - 0.25f, 0f, spine.z - 0.03f);
+            {
+                var sheetSmr = (SkinnedMeshRenderer)bed.Sheet;
+                var fso = new SerializedObject(fold);
+                float k = fso.FindProperty("foldedScale").floatValue, pivot = fso.FindProperty("pivotX").floatValue;
+                float srcX = pivot + (cardPos.x - pivot) / k;
+                float top = 0.62f;
+                foreach (var v in sheetSmr.sharedMesh.vertices)
+                    if (Mathf.Abs(v.x - srcX) < 0.04f && Mathf.Abs(v.z - cardPos.z) < 0.05f && v.y > top) top = v.y;
+                cardPos.y = top + 0.012f;
+            }
+            var card = P(root.transform, "Carte_Electrodes", PrimitiveType.Cube, cardPos, new Vector3(0.1f, 0.002f, 0.075f), new Vector3(0f, -8f, 0f), m.Paper);
+            var cardRot = Quaternion.Euler(0f, -8f, 0f);
+
+            var targets = new List<Object>();
+            var markers = new List<Object>();
+            var electrodes = new List<Object>();
+            var colliders = new List<Object>();
+            var wires = new List<Object>();
+            for (int i = 0; i < 4; i++)
+            {
+                var mat = B.Mat("M_Electrode_" + names[i], colors[i], 0.5f);
+                var p = new Vector3(spine.x + offsets[i].x, 0f, spine.z + offsets[i].y);
+                p.y = grid.At(p) + 0.001f;
+                targets.Add(B.Child(root.transform, "Repere_" + names[i], p));
+                // Pastille opaque et lumineuse de la couleur de l'électrode, cerclée de blanc
+                var glowCol = colors[i] == B.Hex("26262A") ? B.Hex("3A3A44") : colors[i];
+                var mk = P(root.transform, "Marqueur_" + names[i], PrimitiveType.Cylinder, p + Vector3.up * 0.003f, new Vector3(0.03f, 0.0008f, 0.03f), Vector3.zero,
+                    B.Mat("M_Repere_ECG_" + names[i], glowCol, 0.3f, 0f, glowCol * 0.45f));
+                mk.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                var ring = P(mk.transform, "Cercle", PrimitiveType.Cylinder, new Vector3(0f, -0.4f, 0f), new Vector3(1.22f, 0.8f, 1.22f), Vector3.zero,
+                    B.Mat("M_Repere_ECG_Cercle", B.Hex("E8E8E0"), 0.3f, 0f, B.Hex("E8E8E0") * 0.15f));
+                ring.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+                markers.Add(mk.GetComponent<Renderer>());
+
+                // Électrode : pastille blanche et bouton-pression coloré
+                var e = new GameObject("Electrode_" + names[i]).transform;
+                e.SetParent(root.transform, false);
+                P(e, "Pastille", PrimitiveType.Cylinder, new Vector3(0, 0.0008f, 0), new Vector3(0.022f, 0.0008f, 0.022f), Vector3.zero, m.PlasticWhite);
+                P(e, "Pression", PrimitiveType.Cylinder, new Vector3(0, 0.003f, 0), new Vector3(0.009f, 0.002f, 0.009f), Vector3.zero, mat);
+                var col = e.gameObject.AddComponent<BoxCollider>();
+                col.center = new Vector3(0, 0.004f, 0);
+                col.size = new Vector3(0.028f, 0.012f, 0.028f);
+                var local = new Vector3((i % 2 == 0 ? -1f : 1f) * 0.025f, 0.0012f, (i < 2 ? 1f : -1f) * 0.018f);
+                e.SetPositionAndRotation(card.transform.position + cardRot * local, cardRot);
+                electrodes.Add(e);
+                colliders.Add(col);
+
+                var w = B.Child(root.transform, "Fil_" + names[i], Vector3.zero).gameObject.AddComponent<LineRenderer>();
+                w.useWorldSpace = true;
+                w.positionCount = 12;
+                w.widthMultiplier = 0.0028f;
+                w.sharedMaterial = mat;
+                w.shadowCastingMode = ShadowCastingMode.Off;
+                wires.Add(w);
+            }
+
+            // Moniteur sur pied, de l'autre côté du lit, face à la soignante
+            var view = new Vector3(spine.x, 1.14f, spine.z - 0.36f);
+            var look = new Vector3(spine.x + 0.02f, 0.86f, spine.z + 0.12f);
+            ExamLamp(root, new Vector3(spine.x - 0.3f, 1.6f, spine.z - 0.25f), new Vector3(spine.x - 0.05f, spine.y, spine.z));
+            var monPos = new Vector3(spine.x + 0.06f, 0.98f, 1.14f);
+            P(root.transform, "Moniteur_Pied", PrimitiveType.Cylinder, new Vector3(monPos.x, 0.45f, monPos.z + 0.02f), new Vector3(0.025f, 0.45f, 0.025f), Vector3.zero, m.Chrome);
+            var mon = B.Child(root.transform, "Moniteur_ECG", monPos);
+            mon.rotation = Quaternion.LookRotation(monPos - view);
+            P(mon, "Boitier", PrimitiveType.Cube, Vector3.zero, new Vector3(0.25f, 0.17f, 0.06f), Vector3.zero, B.Mat("M_Moniteur_ECG", B.Hex("D8DAD4"), 0.5f), true);
+            P(mon, "Ecran", PrimitiveType.Cube, new Vector3(0, 0.012f, -0.0305f), new Vector3(0.21f, 0.11f, 0.002f), Vector3.zero, B.Mat("M_Moniteur_ECG_Ecran", B.Hex("04100A"), 0.9f));
+            var trace = B.Child(mon, "Trace", new Vector3(0, 0.02f, -0.0325f)).gameObject.AddComponent<LineRenderer>();
+            trace.useWorldSpace = false;
+            trace.positionCount = 90;
+            trace.widthMultiplier = 0.0022f;
+            trace.sharedMaterial = B.Mat("M_ECG_Trace", B.Hex("4CFF7A"), 0.5f, 0f, B.Hex("4CFF7A") * 2f);
+            trace.shadowCastingMode = ShadowCastingMode.Off;
+            trace.alignment = LineAlignment.TransformZ;
+            var readout = Label(mon, "Lecture", new Vector3(0.05f, -0.03f, -0.0325f), Quaternion.identity, "", 0.14f, B.Hex("4CFF7A"), new Vector2(0.1f, 0.025f));
+            var jack = B.Child(mon, "Prise", new Vector3(-0.1f, -0.085f, -0.02f));
+            var monCol = mon.GetComponentInChildren<Collider>();
+
+            var st = Station<EcgStation>(root, "ECG", view, look, a, bed.Sheet, card.GetComponent<Renderer>());
+            B.SetArray(st, "electrodes", electrodes.ToArray());
+            B.SetArray(st, "electrodeColliders", colliders.ToArray());
+            B.SetArray(st, "targets", targets.ToArray());
+            B.SetArray(st, "markers", markers.ToArray());
+            B.SetArray(st, "wires", wires.ToArray());
+            B.Set(st, "jack", jack);
+            B.Set(st, "monitorCollider", monCol);
+            B.Set(st, "trace", trace);
+            B.Set(st, "readout", readout);
+            B.Set(st, "sheetFold", fold);
+            B.Set(st, "card", card.transform);
+            var so = new SerializedObject(st);
+            var hp = so.FindProperty("heights");
+            hp.arraySize = grid.Heights.Length;
+            for (int i = 0; i < grid.Heights.Length; i++) hp.GetArrayElementAtIndex(i).floatValue = grid.Heights[i];
+            so.FindProperty("res").intValue = ChestRes;
+            so.FindProperty("gridOrigin").vector3Value = grid.Origin;
+            so.FindProperty("gridSize").vector2Value = grid.Size;
+            so.FindProperty("traceSize").vector2Value = new Vector2(0.19f, 0.07f);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            B.Set(st, "snapClip", a.Press);
+            B.Set(st, "beepClip", AssetDatabase.LoadAssetAtPath<AudioClip>(Root + "/Audio/Placeholder/Horror/sfx_monitor_beep.wav"));
+            return st;
+        }
+
         // ------------------------------------------------------------------ Lit de patiente (nuits)
 
         /// <summary>
-        /// Lit complet d'une patiente portant les 5 soins possibles (un enfant « Soin_… » par soin) et un
+        /// Lit complet d'une patiente portant les 7 soins possibles (un enfant « Soin_… » par soin) et un
         /// <see cref="PatientCare"/> qui tire au hasard ceux à faire. Le corps est la variante blessée :
         /// la plaie n'apparaît que si le pansement est tiré. → Prefabs/Care/PatientBed_&lt;nom&gt;.prefab
         /// </summary>
@@ -911,8 +1379,12 @@ namespace Mowtow.EditorTools
                 return go;
             }
 
-            // Ordre logique d'un passage : constantes, injection, perfusion, pansement, médicaments
+            // Ordre logique d'un passage : constantes, température, auscultation, ECG, glycémie, injection, perfusion, pansement, médicaments
             var vitals = VitalsOn(Care("Soin_Constantes"), bed, m, a);
+            var temperature = ThermometerOn(Care("Soin_Temperature"), bed, m, a);
+            var auscultation = AuscultationOn(Care("Soin_Auscultation"), bed, m, a);
+            var ecg = EcgOn(Care("Soin_ECG"), bed, m, a);
+            var glucose = GlucoseOn(Care("Soin_Glycemie"), bed, m, a);
             var injection = InjectionOn(Care("Soin_Injection"), bed, m, a);
             var iv = IVOn(Care("Soin_Perfusion"), bed, m, a);
             var dressing = DressingOn(Care("Soin_Pansement"), bed, m, a);
@@ -930,6 +1402,10 @@ namespace Mowtow.EditorTools
             var entries = new (CareStation st, string[] keep)[]
             {
                 (vitals, new string[0]),
+                (temperature, new string[0]),
+                (auscultation, new string[0]),
+                (ecg, new string[0]),
+                (glucose, new[] { "FingerCollider" }),
                 (injection, new[] { "Cotton", "Bruise" }),
                 (iv, new[] { "IVPole", "BagHook", "IVBag", "Drop", "FlowDisplay", "IVSiteTape" }),
                 (dressing, new[] { "Bandage", "BandageTarget", "WoundCollider" }),
@@ -986,14 +1462,14 @@ namespace Mowtow.EditorTools
             volume.isGlobal = true;
             volume.sharedProfile = B.BuildVolumeProfile();
 
-            // Salle commune de la clinique
-            B.Box(env, "Floor", new Vector3(0, -0.1f, 0), new Vector3(10.4f, 0.2f, 10.4f), m.Floor, true);
-            B.Box(env, "Ceiling", new Vector3(0, 3.1f, 0), new Vector3(10.4f, 0.2f, 10.4f), m.Ceiling, true);
-            B.Box(env, "Wall_N", new Vector3(0, 1.5f, 5.1f), new Vector3(10.4f, 3f, 0.2f), m.Wall, true);
+            // Salle commune de la clinique, prolongée au nord par l'espace du lit de test
+            B.Box(env, "Floor", new Vector3(0, -0.1f, 3f), new Vector3(10.4f, 0.2f, 16.4f), m.Floor, true);
+            B.Box(env, "Ceiling", new Vector3(0, 3.1f, 3f), new Vector3(10.4f, 0.2f, 16.4f), m.Ceiling, true);
+            B.Box(env, "Wall_N", new Vector3(0, 1.5f, 11.1f), new Vector3(10.4f, 3f, 0.2f), m.Wall, true);
             B.Box(env, "Wall_S", new Vector3(0, 1.5f, -5.1f), new Vector3(10.4f, 3f, 0.2f), m.Wall, true);
-            B.Box(env, "Wall_E", new Vector3(5.1f, 1.5f, 0), new Vector3(0.2f, 3f, 10.4f), m.Wall, true);
-            B.Box(env, "Wall_W", new Vector3(-5.1f, 1.5f, 0), new Vector3(0.2f, 3f, 10.4f), m.Wall, true);
-            foreach (var z in new[] { 4.99f, -4.99f })
+            B.Box(env, "Wall_E", new Vector3(5.1f, 1.5f, 3f), new Vector3(0.2f, 3f, 16.4f), m.Wall, true);
+            B.Box(env, "Wall_W", new Vector3(-5.1f, 1.5f, 3f), new Vector3(0.2f, 3f, 16.4f), m.Wall, true);
+            foreach (var z in new[] { 10.99f, -4.99f })
                 B.Box(env, "Wainscot", new Vector3(0, 0.45f, z), new Vector3(10f, 0.9f, 0.02f), m.Curtain, false);
             // Rideaux entre les lits
             foreach (var x in new[] { -1f, 2f })
@@ -1002,7 +1478,7 @@ namespace Mowtow.EditorTools
 
             var neonPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Root + "/Prefabs/World/NeonTube.prefab");
             var neons = new List<GameObject>();
-            foreach (var p in new[] { new Vector3(-2.5f, 2.97f, 2.5f), new Vector3(2f, 2.97f, 2.5f), new Vector3(-2.5f, 2.97f, -2.5f), new Vector3(2.5f, 2.97f, -2.5f), new Vector3(0f, 2.97f, 0f) })
+            foreach (var p in new[] { new Vector3(-2.5f, 2.97f, 2.5f), new Vector3(2f, 2.97f, 2.5f), new Vector3(-2.5f, 2.97f, -2.5f), new Vector3(2.5f, 2.97f, -2.5f), new Vector3(0f, 2.97f, 0f), new Vector3(0f, 2.97f, 8.2f) })
             {
                 var n = (GameObject)PrefabUtility.InstantiatePrefab(neonPrefab, scene);
                 n.transform.SetParent(lighting);
@@ -1025,6 +1501,10 @@ namespace Mowtow.EditorTools
                 (new Vector3(3.5f, 0, 2.6f), 0f),
                 (new Vector3(-2.5f, 0, -2.6f), 180f),
                 (new Vector3(2.5f, 0, -3.2f), 180f),
+                (new Vector3(-3.8f, 0, -0.4f), -90f),
+                (new Vector3(3.8f, 0, -0.4f), 90f),
+                (new Vector3(-3.8f, 0, 6.2f), -90f),
+                (new Vector3(3.8f, 0, 6.2f), 90f),
             };
             var stationComps = new List<CareStation>();
             for (int i = 0; i < stations.Length; i++)
@@ -1036,6 +1516,23 @@ namespace Mowtow.EditorTools
                 B.Set(comp, "hud", hudComp);
                 stationComps.Add(comp);
             }
+
+            // Lit de test : la patiente reçoit les 9 soins à la suite, dans l'ordre du jeu (pas de tirage)
+            var bedPrefab = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabDir}/PatientBed_{PatientName}.prefab") ?? BuildPatientBed(PatientName);
+            var testBed = (GameObject)PrefabUtility.InstantiatePrefab(bedPrefab, scene);
+            testBed.name = "Lit_Test_Tous_Les_Soins";
+            testBed.transform.SetParent(gameplay);
+            testBed.transform.SetPositionAndRotation(new Vector3(0.6f, 0f, 8.6f), Quaternion.identity);
+            var bedCare = new SerializedObject(testBed.GetComponent<PatientCare>());
+            bedCare.FindProperty("randomize").boolValue = false;
+            bedCare.ApplyModifiedPropertiesWithoutUndo();
+            foreach (var st in testBed.GetComponentsInChildren<CareStation>(true))
+            {
+                B.Set(st, "hud", hudComp);
+                stationComps.Add(st);
+            }
+            Label(gameplay, "Panneau_Lit_Test", new Vector3(0.6f, 2.1f, 10.98f), Quaternion.identity,
+                "<b>LIT DE TEST</b>\n<size=60%>Les 9 soins à la suite, comme en garde</size>", 1.6f, B.DirtyWhite, new Vector2(2.4f, 0.6f));
 
             var trackerGo = new GameObject("ShiftTracker");
             trackerGo.transform.SetParent(gameplay);

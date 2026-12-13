@@ -1,5 +1,6 @@
 using System.Collections;
 using Mowtow.Horror;
+using Mowtow.Interaction;
 using Mowtow.Player;
 using Mowtow.Vehicles;
 using UnityEngine;
@@ -9,7 +10,8 @@ namespace Mowtow.Night
     /// <summary>
     /// Trajet retour : attend que la joueuse remonte sur la moto ; en passant la zone de fondu sur la route
     /// (ou au bout de <c>rideDuration</c> secondes de route, au cas où), fondu au noir
-    /// (l'heure s'affiche) ; dans le noir, la moto est garée devant la maison et la joueuse se retrouve à l'intérieur.
+    /// (l'heure s'affiche) ; dans le noir, la moto est garée devant la maison et la joueuse se retrouve à l'intérieur
+/// (l'appartement est remis comme au départ : portes, placards, tiroirs, lumières).
     /// Le noir se dissipe, <c>onFinished</c> enchaîne (objectif : aller dormir).
     /// </summary>
     public class RideHomeEvent : HorrorEvent
@@ -36,6 +38,8 @@ namespace Mowtow.Night
         [SerializeField] private Transform homeBikePoint;
         [Tooltip("Où se retrouve la joueuse, dans la maison (axe Z = regard).")]
         [SerializeField] private Transform homePlayerPoint;
+        [Tooltip("Lieux remis dans leur état de départ pendant le noir (l'appartement...).")]
+        [SerializeField] private StateReset[] resetOnArrival;
 
         public float Ridden { get; private set; }
 
@@ -65,6 +69,7 @@ namespace Mowtow.Night
             if (bike != null) bike.ControlLocked = true;
             var playerObject = rider.Rider;
             rider.Dismount();
+            if (resetOnArrival != null) foreach (var r in resetOnArrival) if (r != null) r.ResetAll();
             if (bike != null && homeBikePoint != null) bike.ResetTo(homeBikePoint.position, homeBikePoint.forward);
             if (playerObject != null && homePlayerPoint != null)
             {

@@ -52,6 +52,8 @@ namespace Mowtow.World
         [SerializeField] private AudioClip doorsClip;
 
         public bool Busy { get; private set; }
+        /// <summary>Bloqué par la mise en scène (porte du lit 7 restée ouverte...) : les boutons ne répondent plus.</summary>
+        public bool Blocked { get; set; }
         /// <summary>Étage où se trouve la cabine.</summary>
         public int At { get; private set; }
         /// <summary>Étage vers lequel la cabine se dirige (-1 : immobile).</summary>
@@ -123,14 +125,14 @@ namespace Mowtow.World
         /// <summary>Bouton d'appel du palier : la cabine vient (si besoin), ding, les portes s'ouvrent.</summary>
         public void Call(int stop)
         {
-            if (Busy || IsOpen(stop)) return;
+            if (Busy || Blocked || IsOpen(stop)) return;
             StartCoroutine(CallRoutine(stop));
         }
 
         /// <summary>Bouton de la cabine : direction l'autre étage.</summary>
         public void Ride(int from, PlayerInteractor who)
         {
-            if (Busy) return;
+            if (Busy || Blocked) return;
             StartCoroutine(RideRoutine(from, (from + 1) % stops.Length, who));
         }
 
@@ -197,6 +199,20 @@ namespace Mowtow.World
             Heading = -1;
             Busy = false;
         }
+
+        /// <summary>Mise en scène : la cabine est à cet étage, portes ouvertes (sans ding).</summary>
+        public void OpenAt(int stop)
+        {
+            At = stop;
+            Heading = -1;
+            SetDoors(stop, true);
+        }
+
+        /// <summary>Mise en scène : les portes de cet étage se referment.</summary>
+        public void CloseAt(int stop) => SetDoors(stop, false);
+
+        /// <summary>La position est-elle dans la cabine de cet étage ?</summary>
+        public bool IsInside(int stop, Vector3 worldPos) => Inside(stops[stop], worldPos);
 
         private void SetDoors(int stop, bool value)
         {

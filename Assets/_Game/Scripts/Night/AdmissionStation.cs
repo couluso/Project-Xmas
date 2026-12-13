@@ -71,7 +71,7 @@ namespace Mowtow.Night
         private Quaternion markerRot;
 
         private const string Check = "Compare le dossier à la carte d'identité.\n<size=75%>Clique l'erreur pour la corriger — ou tamponne CONFORME si tout correspond.</size>";
-        private const string Admit = "Tamponne ADMIS : la patiente rejoindra sa chambre.";
+        private const string Admit = "Tamponne ADMIS : direction la chambre.";
         private const string Board = "Retourne-toi : note l'entrée au tableau blanc.\n<size=75%>Clique le tableau pour écrire.</size>";
 
         public override string Prompt => roster != null && roster.NextWaiting != null ? $"Admettre {roster.NextWaiting.FullName}" : "Accueil";

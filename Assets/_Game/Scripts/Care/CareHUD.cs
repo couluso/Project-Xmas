@@ -17,6 +17,16 @@ namespace Mowtow.Care
         [SerializeField] private TMP_Text instructionLabel;
         [SerializeField] private CanvasGroup progressGroup;
         [SerializeField] private Image progressFill;
+        [Header("Jauge à zones (pression, taille de goutte, débit...)")]
+        [SerializeField] private CanvasGroup gaugeGroup;
+        [SerializeField] private RectTransform gaugeGood;
+        [SerializeField] private RectTransform gaugeDanger;
+        [SerializeField] private RectTransform gaugeMarker;
+        [SerializeField] private Image gaugeMarkerImage;
+        [SerializeField] private TMP_Text gaugeLabel;
+        [SerializeField] private Color gaugeIdle = new Color(0.95f, 0.95f, 0.92f);
+        [SerializeField] private Color gaugeOk = new Color(0.4f, 0.95f, 0.5f);
+        [SerializeField] private Color gaugeBad = new Color(1f, 0.35f, 0.3f);
 
         [Header("Curseur")]
         [SerializeField] private RectTransform cursor;
@@ -39,6 +49,10 @@ namespace Mowtow.Care
         private float panelAlpha;
         private float progressTarget = -1f;
         private float progressShown;
+        private bool gaugeOn;
+        private bool panelHidden;
+        private float gaugeValue, gaugeShown, dangerFrom = 2f;
+        private Vector2 goodZone;
         private float instructionPunch;
         private float cursorSize;
         private bool hover;
@@ -60,6 +74,7 @@ namespace Mowtow.Care
             if (panelGroup != null) panelGroup.alpha = 0f;
             if (stampGroup != null) stampGroup.alpha = 0f;
             if (failGroup != null) failGroup.alpha = 0f;
+            if (gaugeGroup != null) gaugeGroup.alpha = 0f;
             if (cursor != null) cursor.gameObject.SetActive(false);
             if (flash != null) flash.color = new Color(flash.color.r, flash.color.g, flash.color.b, 0f);
         }
@@ -72,12 +87,18 @@ namespace Mowtow.Care
             cursorAccent = null;
             SetInstruction("");
             SetProgress(-1f);
+            HideGauge();
             if (cursor != null) cursor.gameObject.SetActive(true);
         }
+
+        /// <summary>Masque le panneau (consigne, barre, jauge) pendant ce soin : tout se lit dans la scène.</summary>
+        public void SetPanelHidden(bool hidden) => panelHidden = hidden;
 
         public void Close()
         {
             open = false;
+            panelHidden = false;
+            HideGauge();
             if (cursor != null) cursor.gameObject.SetActive(false);
         }
 
@@ -102,6 +123,38 @@ namespace Mowtow.Care
 
         /// <summary>Valeur 0..1 ; négatif = cache la barre.</summary>
         public void SetProgress(float value) => progressTarget = value;
+
+        /// <summary>
+        /// Jauge au-dessus du panneau : curseur à <paramref name="value"/> (0..1), zone verte <paramref name="good"/>,
+        /// zone rouge à partir de <paramref name="danger"/> (au-delà de 1 = pas de zone rouge).
+        /// </summary>
+        public void SetGauge(float value, Vector2 good, float danger = 2f, string label = null)
+        {
+            if (!gaugeOn) gaugeShown = Mathf.Clamp01(value);
+            gaugeOn = true;
+            gaugeValue = Mathf.Clamp01(value);
+            goodZone = good;
+            dangerFrom = danger;
+            if (gaugeGood != null)
+            {
+                // Toujours assez large pour être vue, même pour une valeur exacte
+                float mid = (good.x + good.y) * 0.5f, half = Mathf.Max((good.y - good.x) * 0.5f, 0.008f);
+                gaugeGood.anchorMin = new Vector2(Mathf.Clamp01(mid - half), 0f);
+                gaugeGood.anchorMax = new Vector2(Mathf.Clamp01(mid + half), 1f);
+            }
+            if (gaugeDanger != null)
+            {
+                gaugeDanger.gameObject.SetActive(danger < 1f);
+                gaugeDanger.anchorMin = new Vector2(Mathf.Clamp01(danger), 0f);
+                gaugeDanger.anchorMax = Vector2.one;
+            }
+            if (gaugeLabel != null) gaugeLabel.text = label ?? "";
+        }
+
+        public void HideGauge() => gaugeOn = false;
+
+        /// <summary>Le curseur de la jauge est-il dans la zone verte ?</summary>
+        private bool GaugeInGood => gaugeValue >= goodZone.x - 0.008f && gaugeValue <= goodZone.y + 0.008f;
 
         public void SetCursor(Vector2 screenPos, bool isHover)
         {
@@ -137,7 +190,7 @@ namespace Mowtow.Care
             float dt = Time.unscaledDeltaTime;
             float k = 1f - Mathf.Exp(-10f * dt);
 
-            panelAlpha = Mathf.Lerp(panelAlpha, open ? 1f : 0f, k);
+            panelAlpha = Mathf.Lerp(panelAlpha, open && !panelHidden ? 1f : 0f, k);
             if (panelGroup != null) panelGroup.alpha = panelAlpha;
             if (panel != null) panel.anchoredPosition = panelBase + Vector2.down * (1f - panelAlpha) * 30f;
 
@@ -153,6 +206,26 @@ namespace Mowtow.Care
                 progressGroup.alpha = Mathf.Lerp(progressGroup.alpha, progressTarget >= 0f && open ? 1f : 0f, k);
                 if (progressTarget >= 0f) progressShown = Mathf.Lerp(progressShown, progressTarget, 1f - Mathf.Exp(-14f * dt));
                 if (progressFill != null) progressFill.fillAmount = progressShown;
+            }
+
+            if (gaugeGroup != null)
+            {
+                gaugeGroup.alpha = Mathf.Lerp(gaugeGroup.alpha, gaugeOn && open && !panelHidden ? 1f : 0f, k);
+                gaugeShown = Mathf.Lerp(gaugeShown, gaugeValue, 1f - Mathf.Exp(-16f * dt));
+                if (gaugeMarker != null)
+                {
+                    gaugeMarker.anchorMin = new Vector2(gaugeShown, 0f);
+                    gaugeMarker.anchorMax = new Vector2(gaugeShown, 1f);
+                }
+                if (gaugeMarkerImage != null)
+                {
+                    bool bad = gaugeValue >= dangerFrom;
+                    Color c = bad ? gaugeBad : GaugeInGood ? gaugeOk : gaugeIdle;
+                    // Le curseur clignote dans le rouge
+                    if (bad) c.a = 0.55f + 0.45f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 10f));
+                    gaugeMarkerImage.color = Color.Lerp(gaugeMarkerImage.color, c, 1f - Mathf.Exp(-20f * dt));
+                    gaugeMarker.localScale = new Vector3(GaugeInGood ? 1.6f : 1f, 1f, 1f);
+                }
             }
 
             if (cursor != null)

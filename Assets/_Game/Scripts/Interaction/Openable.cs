@@ -53,6 +53,14 @@ namespace Mowtow.Interaction
             Apply();
         }
 
+        /// <summary>Revient instantanément à l'état de départ (sans son).</summary>
+        public void ResetState()
+        {
+            IsOpen = startOpen;
+            t = startOpen ? 1f : 0f;
+            Apply();
+        }
+
         protected override void OnInteract(PlayerInteractor interactor)
         {
             IsOpen = !IsOpen;

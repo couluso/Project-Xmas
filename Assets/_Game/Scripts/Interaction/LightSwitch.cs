@@ -21,7 +21,17 @@ namespace Mowtow.Interaction
 
         public override string Prompt => isOn ? turnOffPrompt : turnOnPrompt;
 
+        private bool startOn;
+
+        private void Awake() => startOn = isOn;
+
         private void Start() => Apply(true);
+
+        public void ResetState()
+        {
+            isOn = startOn;
+            Apply(true);
+        }
 
         protected override void OnInteract(PlayerInteractor interactor)
         {

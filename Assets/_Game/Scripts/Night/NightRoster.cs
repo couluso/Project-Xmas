@@ -24,6 +24,8 @@ namespace Mowtow.Night
             public PatientCare bed;
             [Tooltip("Même patiente, assise (salle d'attente).")]
             public GameObject seated;
+            [Tooltip("Modèle d'homme : prénom masculin et accords au masculin.")]
+            public bool male;
             [Tooltip("Toujours occupée et déjà couchée (le lit 7...).")]
             public bool alwaysInBed;
             [Tooltip("Nom imposé (vide = tiré au hasard).")]
@@ -38,6 +40,7 @@ namespace Mowtow.Night
             public Slot Slot;
             public string FullName, Label, Birth, Reason, Allergies;
             public int Age;
+            public bool Male;
             public State State;
             public Transform Seat;
             /// <summary>Variante d'apparence (blouse, cheveux, teint), la même au lit et assise.</summary>
@@ -46,6 +49,8 @@ namespace Mowtow.Night
             public string AdmittedAt = "";
             public PatientCare Bed => Slot.bed;
             public string Room => Slot.room;
+            /// <summary>Accord au féminin (« e ») ou au masculin (« »).</summary>
+            public string E => Male ? "" : "e";
         }
 
         public static NightRoster Current { get; private set; }
@@ -88,6 +93,7 @@ namespace Mowtow.Night
         public event Action Changed;
 
         private static readonly string[] FirstNames = { "Claudia", "Carla", "Inès", "Margaux", "Odile", "Sofia", "Jeanne", "Lucie", "Nadia", "Hélène", "Maëlle", "Rose" };
+        private static readonly string[] MaleFirstNames = { "Éric", "Nathan", "Manuel", "Julien", "Bernard", "Thomas", "Karim", "Pierre", "Lucas", "Michel", "Antoine", "Yves" };
         private static readonly string[] LastNames = { "Morel", "Lefèvre", "Garnier", "Roux", "Fontaine", "Perrin", "Masson", "Blanchard", "Leroy", "Caron", "Mercier", "Aubert" };
         private static readonly string[] Reasons =
         {
@@ -162,7 +168,10 @@ namespace Mowtow.Night
         {
             string name = s.fixedName;
             if (string.IsNullOrEmpty(name))
-                do name = $"{FirstNames[rng.Next(FirstNames.Length)]} {LastNames[rng.Next(LastNames.Length)]}"; while (!used.Add(name));
+            {
+                var first = s.male ? MaleFirstNames : FirstNames;
+                do name = $"{first[rng.Next(first.Length)]} {LastNames[rng.Next(LastNames.Length)]}"; while (!used.Add(name));
+            }
             int age = rng.Next(19, 86);
             var birth = new DateTime(2026 - age, 1 + rng.Next(12), 1 + rng.Next(28));
             return new Patient
@@ -171,6 +180,7 @@ namespace Mowtow.Night
                 Slot = s,
                 State = state,
                 FullName = name,
+                Male = s.male,
                 Label = string.IsNullOrEmpty(s.fixedLabel) ? name.Split(' ')[0] : s.fixedLabel,
                 Age = age,
                 Birth = birth.ToString("dd/MM/yyyy"),

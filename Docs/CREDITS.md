@@ -16,6 +16,16 @@
   texture réduite en 512 px.
   Fichiers : `Assets/_Game/Art/Models/Source/Patients/Claudia.glb`, `Carla.glb`
 
+- **"Eric Rigged 001"**, **"Nathan Animated 003"**, **"Manuel Animated 001"** et **"Sophia Animated 003"**
+  par **Renderpeople** (Sketchfab), sous licence [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/).
+  Pages : [Eric](https://sketchfab.com/3d-models/a46bc9f67aaa415bb4f3241eef900e7f),
+  [Nathan](https://sketchfab.com/3d-models/143a2b1ea5eb4385ae90a73657aca3bc),
+  [Manuel](https://sketchfab.com/3d-models/e65e0fef4e0743868c8d5bff36d61116),
+  [Sophia](https://sketchfab.com/3d-models/dc448c3be0e74f96a55fb475a13433cf).
+  Modifications : posés allongés et assis (squelette), normales des mains corrigées, manche retroussée,
+  textures recolorées (tenues) et réduites.
+  Fichiers : `Assets/_Game/Art/Models/Source/Patients/Eric.glb`, `Nathan.glb`, `Manuel.glb`, `Sophia.glb`
+
 ## Sons
 
 Enregistrements [Freesound](https://freesound.org) sous licence **CC0** (domaine public : pas d'obligation,

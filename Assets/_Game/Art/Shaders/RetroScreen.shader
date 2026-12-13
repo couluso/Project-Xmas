@@ -38,6 +38,19 @@ Shader "Mowtow/RetroScreen"
             float _Distortion;
             // Global, écrit par StressManager (Shader.SetGlobalFloat) : le matériau asset reste intact
             float _MowtowStress;
+            // Globales écrites par Phone : coins du téléphone à l'écran (0-1), laissé net
+            float4 _MowtowPhoneA, _MowtowPhoneB;
+            float _MowtowPhoneMask;
+
+            float Edge(float2 p, float2 a, float2 b) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
+
+            bool InPhone(float2 uv)
+            {
+                if (_MowtowPhoneMask < 0.5) return false;
+                float e0 = Edge(uv, _MowtowPhoneA.xy, _MowtowPhoneA.zw), e1 = Edge(uv, _MowtowPhoneA.zw, _MowtowPhoneB.xy);
+                float e2 = Edge(uv, _MowtowPhoneB.xy, _MowtowPhoneB.zw), e3 = Edge(uv, _MowtowPhoneB.zw, _MowtowPhoneA.xy);
+                return (e0 >= 0 && e1 >= 0 && e2 >= 0 && e3 >= 0) || (e0 <= 0 && e1 <= 0 && e2 <= 0 && e3 <= 0);
+            }
 
             float Hash(float n) { return frac(sin(n * 12.9898) * 43758.5453); }
 
@@ -51,6 +64,7 @@ Shader "Mowtow/RetroScreen"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
+                if (InPhone(uv)) return SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
 
                 float aspect = _ScreenParams.x / _ScreenParams.y;
                 float2 res = float2(_VerticalResolution * aspect, _VerticalResolution);

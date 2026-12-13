@@ -15,7 +15,7 @@ namespace Mowtow.EditorTools
     /// en prefab PatientBody_*. Le repère du prefab est celui du lit : +X vers la tête, +Y vers le haut,
     /// +Z en travers (le bras de soin est du côté -Z, vers l'infirmière).
     /// </summary>
-    public static class MowtowPatientBuilder
+    public static partial class MowtowPatientBuilder
     {
         private const string ModelDir = "Assets/_Game/Art/Models/Source/Patients/";
         private const string TexDir = "Assets/_Game/Art/Textures/Patients/";
@@ -23,13 +23,139 @@ namespace Mowtow.EditorTools
         public const string PrefabDir = "Assets/_Game/Prefabs/Care/";
 
         // Placement dans le lit (repère du lit)
-        private const float Height = 1.6f;     // taille de la patiente
+        private const float WomanHeight = 1.6f, ManHeight = 1.62f; // le lit fait 1,95 m
         private const float ElbowX = 0.1f;     // pli du coude, là où se fait la prise de sang
+        private const float ToeLimitX = -1f;    // bout des orteils (pied de lit à -0,965, le drap retombe dessus)
         private const float BodyZ = 0.4f;      // axe du corps en travers du lit
         private const float BackY = 0.585f;    // dos enfoncé de 1,5 cm dans le matelas (dessus à 0,6)
         private const int TexSize = 512;       // textures basse définition, filtrage Point (art bible)
 
-        public static readonly string[] Names = { "Claudia", "Carla" };
+        public static readonly string[] Names = { "Claudia", "Carla", "Sophia", "Eric", "Nathan", "Manuel" };
+        /// <summary>Patients hommes (accords, prénoms, taille).</summary>
+        public static readonly string[] Men = { "Eric", "Nathan", "Manuel" };
+        public static bool IsMan(string name) => System.Array.IndexOf(Men, name) >= 0;
+        private static float HeightOf(string name) => IsMan(name) ? ManHeight : WomanHeight;
+
+        /// <summary>
+        /// Instancie le modèle source. Les scans « Animated » de Renderpeople préfixent leurs os
+        /// (« rp_sophia_animated_003_idling_hand_l_026 ») : on les renomme comme ceux des « Rigged » (« hand_l_026 »).
+        /// </summary>
+        private static GameObject Spawn(GameObject model, Transform parent = null)
+        {
+            var go = parent != null ? (GameObject)Object.Instantiate(model, parent) : (GameObject)Object.Instantiate(model);
+            foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                t.name = Regex.Replace(t.name, @"^rp_[a-z]+_(animated|rigged|posed)_\d+_[a-z]+_", "");
+            var smr = go.GetComponentInChildren<SkinnedMeshRenderer>();
+            if (smr != null) smr.sharedMesh = FixedWinding(model.name, smr);
+            return go;
+        }
+
+        /// <summary>
+        /// Les mains des scans « Animated » sont mal orientées : triangles à l'envers et normales incohérentes
+        /// (on voit l'intérieur de la main, toute noire). Pour les sommets pesés sur la main et les doigts, on oriente
+        /// normales et triangles vers l'extérieur de l'axe de l'os (pose de liaison), dans une copie du mesh
+        /// enregistrée à côté du modèle (PatientMesh_&lt;nom&gt;.asset).
+        /// </summary>
+        private static Mesh FixedWinding(string name, SkinnedMeshRenderer smr)
+        {
+            var src = smr.sharedMesh;
+            var bones = smr.bones;
+            var bind = src.bindposes;
+            var joint = bind.Select(m => m.inverse.MultiplyPoint3x4(Vector3.zero)).ToArray();
+            var child = new int[bones.Length];
+            var isHand = new bool[bones.Length];
+            for (int b = 0; b < bones.Length; b++)
+            {
+                // Main : axe poignet → majeur (pas vers le pouce)
+                child[b] = bones[b] == null ? -1 : System.Array.FindIndex(bones, o => o != null && o.parent == bones[b] && Bare(o).StartsWith("middle_"));
+                if (child[b] < 0 && bones[b] != null) child[b] = System.Array.FindIndex(bones, o => o != null && o.parent == bones[b]);
+                string bare = bones[b] == null ? "" : Bare(bones[b]);
+                isHand[b] = Regex.IsMatch(bare, @"^(hand|thumb|index|middle|ring|pinky)_");
+            }
+
+            var v = src.vertices;
+            var n = src.normals;
+            var weights = src.boneWeights;
+            var outward = new Vector3[v.Length];
+            var onHand = new bool[v.Length];
+            int flippedNormals = 0, flippedTris = 0;
+            // Segments de la main et des doigts ; une dernière phalange prolonge la direction de son parent
+            var segs = new List<(Vector3 a, Vector3 e)>();
+            for (int b = 0; b < bones.Length; b++)
+            {
+                if (!isHand[b]) continue;
+                Vector3 e = Vector3.zero;
+                if (child[b] >= 0) e = joint[child[b]] - joint[b];
+                else
+                {
+                    int parent = System.Array.IndexOf(bones, bones[b].parent);
+                    if (parent >= 0) e = (joint[b] - joint[parent]) * 0.8f;
+                }
+                segs.Add((joint[b], e));
+            }
+            int inward = 0, handCount = 0;
+            for (int k = 0; k < v.Length; k++)
+            {
+                int b = weights[k].boneIndex0;
+                if (b < 0 || b >= bones.Length || !isHand[b]) continue;
+                // Extérieur = depuis le segment d'os le plus proche
+                Vector3 best = Vector3.zero;
+                float bestD = float.PositiveInfinity;
+                foreach (var (a, e) in segs)
+                {
+                    Vector3 q = a + e * Mathf.Clamp01(Vector3.Dot(v[k] - a, e) / Mathf.Max(e.sqrMagnitude, 1e-12f));
+                    float d = (v[k] - q).sqrMagnitude;
+                    if (d < bestD) { bestD = d; best = v[k] - q; }
+                }
+                outward[k] = best.normalized;
+                onHand[k] = true;
+                handCount++;
+                if (Vector3.Dot(n[k], outward[k]) < 0f) inward++;
+            }
+            // Scans sains (quelques normales douteuses entre les doigts) : on n'y touche pas
+            if (handCount == 0 || inward < handCount * 0.15f) return src;
+            for (int k = 0; k < v.Length; k++)
+                if (onHand[k] && Vector3.Dot(n[k], outward[k]) < 0f) { n[k] = -n[k]; flippedNormals++; }
+
+            var subs = new List<int[]>();
+            for (int sub = 0; sub < src.subMeshCount; sub++)
+            {
+                var tris = src.GetTriangles(sub);
+                for (int t = 0; t < tris.Length; t += 3)
+                {
+                    int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                    if (!onHand[a] && !onHand[b] && !onHand[c]) continue;
+                    Vector3 face = Vector3.Cross(v[b] - v[a], v[c] - v[a]);
+                    if (Vector3.Dot(face, outward[a] + outward[b] + outward[c]) < 0f)
+                    {
+                        tris[t + 1] = c;
+                        tris[t + 2] = b;
+                        flippedTris++;
+                    }
+                }
+                subs.Add(tris);
+            }
+            if (flippedNormals == 0 && flippedTris == 0) return src;
+
+            var fixedMesh = Object.Instantiate(src);
+            fixedMesh.name = src.name;
+            fixedMesh.normals = n;
+            for (int sub = 0; sub < subs.Count; sub++) fixedMesh.SetTriangles(subs[sub], sub);
+            string path = $"{ModelDir}PatientMesh_{name}.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing == null)
+            {
+                AssetDatabase.CreateAsset(fixedMesh, path);
+                existing = fixedMesh;
+            }
+            else
+            {
+                EditorUtility.CopySerialized(fixedMesh, existing);
+                Object.DestroyImmediate(fixedMesh);
+            }
+            Debug.Log($"[Mowtow] {name} : mains réorientées ({flippedTris} triangles, {flippedNormals} normales).");
+            return existing;
+        }
 
         [MenuItem("Mowtow/Builders/Patientes - Construire les corps")]
         public static void BuildAll()
@@ -74,7 +200,7 @@ namespace Mowtow.EditorTools
 
             // Texture pleine résolution avec la manche retroussée (repeinte sur la pose de liaison)
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(ModelDir + name + ".glb");
-            var tmp = (GameObject)Object.Instantiate(model);
+            var tmp = Spawn(model);
             Texture2D tex;
             try
             {
@@ -310,7 +436,7 @@ namespace Mowtow.EditorTools
             if (model == null) throw new FileNotFoundException($"[Mowtow] Modèle introuvable : {ModelDir}{name}.glb");
 
             var root = new GameObject("PatientBody_" + name);
-            var body = (GameObject)Object.Instantiate(model, root.transform);
+            var body = Spawn(model, root.transform);
             body.name = name;
             var smr = body.GetComponentInChildren<SkinnedMeshRenderer>();
             var bones = body.GetComponentsInChildren<Transform>().GroupBy(Bare).ToDictionary(g => g.Key, g => g.First());
@@ -321,7 +447,7 @@ namespace Mowtow.EditorTools
 
             // Échelle : taille réelle
             float modelHeight = Bone("head_end").position.y - Mathf.Min(Bone("foot_end_l").position.y, Bone("ball_l").position.y);
-            body.transform.localScale *= Height / modelHeight;
+            body.transform.localScale *= HeightOf(name) / modelHeight;
 
             // Couchée sur le dos, tête vers +X, visage vers +Y, gauche vers -Z
             Vector3 up = (Bone("head").position - Bone("hip").position).normalized;
@@ -376,7 +502,7 @@ namespace Mowtow.EditorTools
             Load(name); // garantit le matériau M_Patient_<nom>
 
             var root = new GameObject("PatientBody_" + name + SeatedSuffix);
-            var body = (GameObject)Object.Instantiate(model, root.transform);
+            var body = Spawn(model, root.transform);
             body.name = name;
             var smr = body.GetComponentInChildren<SkinnedMeshRenderer>();
             smr.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}M_Patient_{name}.mat");
@@ -385,7 +511,7 @@ namespace Mowtow.EditorTools
             Transform Bone(string n) => bones.TryGetValue(n, out var t) ? t : throw new KeyNotFoundException($"[Mowtow] Os « {n} » absent de {name}.");
 
             float modelHeight = Bone("head_end").position.y - Mathf.Min(Bone("foot_end_l").position.y, Bone("ball_l").position.y);
-            body.transform.localScale *= Height / modelHeight;
+            body.transform.localScale *= HeightOf(name) / modelHeight;
 
             // Debout, face à +Z
             Vector3 up = (Bone("head").position - Bone("hip").position).normalized;
@@ -470,9 +596,24 @@ namespace Mowtow.EditorTools
             Aim(shR, elR, new Vector3(-Mathf.Sqrt(1f - dyR * dyR - 0.01f), dyR, 0.1f));
             Aim(elR, bone("hand_r"), new Vector3(-1f, -0.03f, -0.05f));
 
-            // Pieds légèrement en extension (moins de relief sous le drap)
+            // Jambes droites ; genoux un peu fléchis si les orteils dépasseraient du lit (grands modèles).
+            // Le corps sera recalé sur le coude : la limite est exprimée avant ce recalage.
+            float limit = ToeLimitX - (ElbowX - el.position.x);
             foreach (var s in new[] { "l", "r" })
-                Aim(bone("foot_" + s), bone("ball_" + s), new Vector3(-0.92f, 0.4f, 0f));
+            {
+                Transform hip = bone("upperleg_" + s), knee = bone("lowerleg_" + s), foot = bone("foot_" + s), toe = bone("foot_end_" + s);
+                Aim(hip, knee, Vector3.left);
+                Aim(knee, foot, Vector3.left);
+                // Pieds légèrement en extension (moins de relief sous le drap)
+                Aim(foot, bone("ball_" + s), new Vector3(-0.92f, 0.4f, 0f));
+                float over = limit - toe.position.x;
+                if (over <= 0f) continue;
+                float thigh = Vector3.Distance(hip.position, knee.position), shin = Vector3.Distance(knee.position, foot.position);
+                float th = Mathf.Acos(Mathf.Clamp01((thigh + shin - over) / (thigh + shin)));
+                Aim(hip, knee, new Vector3(-Mathf.Cos(th), Mathf.Sin(th), 0f));
+                Aim(knee, foot, new Vector3(-Mathf.Cos(th), -Mathf.Sin(th), 0f));
+                Aim(foot, bone("ball_" + s), new Vector3(-0.92f, 0.4f, 0f));
+            }
         }
 
         private static void Aim(Transform b, Transform child, Vector3 dir)
@@ -888,7 +1029,46 @@ namespace Mowtow.EditorTools
             tex.SetPixels(painted);
             tex.Apply();
             Debug.Log($"[Mowtow] {name} : peau {skin}, {sleeveTris.Count} triangles de manche repeints.");
+            Dilate(tex, smr.sharedMesh);
             return tex;
+        }
+
+        /// <summary>
+        /// Étend les îlots UV sur le fond de la texture (le fond à motifs sombres des scans « Animated » bavait
+        /// sur les doigts, îlots minuscules, à la réduction et dans les mipmaps).
+        /// </summary>
+        private static void Dilate(Texture2D tex, Mesh mesh, int passes = 24)
+        {
+            int w = tex.width, h = tex.height;
+            var px = tex.GetPixels();
+            var covered = new bool[w * h];
+            var uv = mesh.uv;
+            var tris = mesh.triangles;
+            for (int t = 0; t < tris.Length; t += 3)
+                Raster(uv[tris[t]], uv[tris[t + 1]], uv[tris[t + 2]], w, h, (x, y) => covered[y * w + x] = true);
+            var next = new bool[w * h];
+            for (int pass = 0; pass < passes; pass++)
+            {
+                System.Array.Copy(covered, next, covered.Length);
+                for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * w + x;
+                    if (covered[i]) continue;
+                    Color sum = Color.clear;
+                    int n = 0;
+                    if (x > 0 && covered[i - 1]) { sum += px[i - 1]; n++; }
+                    if (x < w - 1 && covered[i + 1]) { sum += px[i + 1]; n++; }
+                    if (y > 0 && covered[i - w]) { sum += px[i - w]; n++; }
+                    if (y < h - 1 && covered[i + w]) { sum += px[i + w]; n++; }
+                    if (n == 0) continue;
+                    px[i] = sum / n;
+                    next[i] = true;
+                }
+                System.Array.Copy(next, covered, covered.Length);
+            }
+            tex.SetPixels(px);
+            tex.Apply();
         }
 
         private static Material SaveMaterial(string name, Texture2D tex, int size)
